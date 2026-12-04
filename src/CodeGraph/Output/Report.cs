@@ -1,4 +1,5 @@
 using System.Globalization;
+using CodeGraph.Analysis;
 using CodeGraph.Model;
 using CodeGraph.Scan;
 
@@ -110,6 +111,29 @@ public static class Report
             Table(["File", "Repo", "Used by files", "LOC"],
                 Rows(hubs, h => [g.GetNode(h.F)!.Str("path"), g.GetNode(h.F)!.Str("repo"), h.N, g.GetNode(h.F)!.Int("loc") ?? 0])));
 
+        // ---- importance, dependents, clusters (Analysis/Metrics)
+        if (nodes.Any(n => n.Has(Metrics.ImportanceRank)))
+        {
+            const string intro = "Ranked by importance: PageRank over the dependency links, so a thing counts more when important " +
+                                 "things use it. \"Depend on it\" counts every step (what `impact` finds without a depth limit).";
+            List<Node> Top(Func<Node, bool> which, int n) => nodes.Where(x => which(x) && x.Int(Metrics.ImportanceRank) is not null)
+                .OrderBy(x => x.Int(Metrics.ImportanceRank)).Take(n).ToList();
+            static object? Dep(Node x) => x.Int(Metrics.DependentFiles);
+            static object? DepP(Node x) => x.Int(Metrics.DependentProjects);
+            Sec("Most important code files (top 25)",
+                Table(["File", "Repo", "Other files depending on it", "In projects", "Cluster"],
+                    Rows(Top(x => x.Kind == "file", 25), x => [x.Str("path"), x.Str("repo"), Dep(x), DepP(x), x.Int(Metrics.Cluster)])), intro);
+            Sec("Most important database objects (top 25)",
+                Table(["Object", "Kind", "Files depending on it", "In projects"],
+                    Rows(Top(Metrics.IsDb, 25), x => [x.Name, x.Kind[3..], Dep(x), DepP(x)])));
+            Sec("Most important projects (top 15)",
+                Table(["Project", "Repo", "Files outside it depending on it", "Other projects"],
+                    Rows(Top(x => x.Kind == "project", 15), x => [x.Name, x.Str("repo"), Dep(x), DepP(x)])));
+            Sec("Clusters that cross folders", ClusterLines(nodes),
+                "Groups of files that use each other more than they use the rest (community detection on file dependencies). " +
+                "A cluster spread over several top-level folders or repositories is coupling the folder layout does not show.");
+        }
+
         // ---- possibly unused DB objects
         var unused = nodes.Where(n => DbKinds.Contains(n.Kind) && !v.InOf(n.Id).Any(e => e.Relation is not ("defines" or "alters" or "contains")))
             .Select(n => (Kind: n.Kind[3..], n.Name)).OrderBy(x => x.Kind, o).ThenBy(x => x.Name, o).ToList();
@@ -197,6 +221,40 @@ public static class Report
         }
         else Sec("Warnings (0)", ["_none_", ""]);
         return string.Join("\n", outp).TrimEnd() + "\n";
+    }
+
+    /// <summary>A cluster is "mixed" when its biggest folder holds less than this share of its files.</summary>
+    private const double MixedShare = 0.8;
+
+    /// <summary>Clusters (with at least 5 files) spread over several folders or repositories, biggest first.</summary>
+    private static List<string> ClusterLines(IReadOnlyList<Node> nodes)
+    {
+        var clusters = nodes.Where(n => n.Kind == "file" && n.Int(Metrics.Cluster) is not null)
+            .GroupBy(n => n.Int(Metrics.Cluster)!.Value).ToList();
+        var rows = new List<object?[]>();
+        int mixed = 0;
+        foreach (var c in clusters.OrderByDescending(c => c.Count()).ThenBy(c => c.Key))
+        {
+            var files = c.ToList();
+            var folders = files.GroupBy(f => $"{f.Str("repo")}/{f.Str("area") ?? "?"}")
+                .Select(gr => (Name: gr.Key, Count: gr.Count())).OrderByDescending(x => x.Count).ThenBy(x => x.Name, StringComparer.Ordinal).ToList();
+            int repos = files.Select(f => f.Str("repo")).Distinct().Count();
+            if (files.Count < 5 || (repos == 1 && folders[0].Count >= MixedShare * files.Count)) continue;
+            mixed++;
+            if (rows.Count >= 30) continue;
+            var key = files.Where(f => f.Int(Metrics.ImportanceRank) is not null).OrderBy(f => f.Int(Metrics.ImportanceRank))
+                .Take(3).Select(f => f.Name);
+            rows.Add([c.Key, files.Count, repos,
+                string.Join(", ", folders.Take(4).Select(x => $"{x.Name} ({x.Count})")) + (folders.Count > 4 ? $" +{folders.Count - 4}" : ""),
+                string.Join(", ", key)]);
+        }
+        var res = new List<string>
+        {
+            $"{clusters.Count} clusters of {Metrics.MinCluster}+ files ({Fmt(clusters.Sum(c => c.Count()))} files); {mixed} of them cross folders.", "",
+        };
+        res.AddRange(Table(["Cluster", "Files", "Repos", "Folders (files)", "Key files"], rows));
+        if (mixed > rows.Count) { res.Add($"_... and {mixed - rows.Count} more_"); res.Add(""); }
+        return res;
     }
 
     private static List<string> MissingMembers(Node p) =>

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using CodeGraph.Analysis;
 using CodeGraph.Model;
 
 namespace CodeGraph.Output;
@@ -171,7 +172,28 @@ public static partial class Obsidian
                     Of(_areaFiles, $"area:{n.Str("repo")}:{AreaStr(n)}").Add(n.Id);
                 else if (n.Kind == "project")
                     Of(_areaProjects, $"area:{n.Str("repo")}:{AreaStr(n)}").Add(n.Id);
+                if (n.Int(Metrics.Cluster) is { } c)
+                    (_cluster.TryGetValue(c, out var cl) ? cl : _cluster[c] = []).Add(n.Id);
             }
+            // most important first
+            foreach (var cl in _cluster.Values)
+                cl.Sort((a, b) => (N(a).Int(Metrics.ImportanceRank) ?? int.MaxValue).CompareTo(N(b).Int(Metrics.ImportanceRank) ?? int.MaxValue) is var r and not 0
+                    ? r : Ord.Compare(a, b));
+        }
+
+        /// <summary>cluster number -> its files, most important first.</summary>
+        private readonly Dictionary<int, List<string>> _cluster = [];
+
+        /// <summary>The other files of a file's cluster (at most 20).</summary>
+        private List<string> SameCluster(string fid, Node n)
+        {
+            if (n.Int(Metrics.Cluster) is not { } c) return [];
+            var others = _cluster[c].Where(f => f != fid).ToList();
+            var res = others.Take(20).Select(f => $"- {Link(f)}").ToList();
+            if (others.Count > 20) res.Add($"- ... and {others.Count - 20} more");
+            if (res.Count > 0)
+                res.Insert(0, $"Cluster {c}: files that use each other more than they use the rest (most important first).\n");
+            return res;
         }
 
         private static string AreaStr(Node n) => n.Str("area") ?? "None";
@@ -277,6 +299,9 @@ public static partial class Obsidian
             d.Set("type", DbDirs.ContainsKey(k) ? DbLabel[k].Replace(' ', '_') : k)
                 .Set("repo", n.Data["repo"]).Set("path", n.Data["path"]).Set("lang", n.Data["lang"]).Set("version", n.Data["version"]);
             if (extra is not null) foreach (var (key, val) in extra) d.Set(key, val);
+            // whole-graph measures, for Dataview queries (sort by importance, filter by dependents ...)
+            foreach (var key in Metrics.Attributes)
+                if (n.Data[key] is { } mv) d.Set(key, mv);
             var tg = new List<string> { $"codegraph/{Tags.GetValueOrDefault(k, k)}" };
             if (tags is not null) tg.AddRange(tags);
             if (!string.IsNullOrEmpty(n.Str("lang"))) tg.Add($"lang/{n.Str("lang")}");
@@ -298,6 +323,7 @@ public static partial class Obsidian
         {
             var o = Frontmatter(n, extra, tags);
             o.AddRange([$"# {title}", "", summary, ""]);
+            if (Metrics.TotalLine(n) is { } total) o.AddRange([total + ".", ""]);
             foreach (var (head, lines) in sections)
                 if (lines.Count > 0)
                 {
@@ -575,7 +601,7 @@ public static partial class Obsidian
                 ("Ships", shipsL), ("Uses code in", v.FileOut.TryGetValue(fid, out var fo) ? Counted(fo) : []),
                 ("Used by", v.FileIn.TryGetValue(fid, out var fi) ? Counted(fi) : []),
                 ("Database", DropLast(db)), ("Routines", rl), ("Constants and enum values", vl),
-                ("Released in", Table(["Release", "Date", "Version"], Released(fid))),
+                ("Released in", Table(["Release", "Date", "Version"], Released(fid))), ("Same cluster", SameCluster(fid, n)),
             ], extra);
         }
 

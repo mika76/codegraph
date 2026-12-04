@@ -59,6 +59,30 @@ public class ViewsReportTests
     }
 
     [Fact]
+    public void Report_ranks_by_importance_and_lists_clusters_across_folders_once_measured()
+    {
+        var empty = new Dictionary<string, int>();
+        var g = SampleGraph.Create();
+        Assert.DoesNotContain("Most important", Report.BuildReport(g, empty, empty, [], []));
+        CodeGraph.Analysis.Metrics.Apply(g);
+        var md = Report.BuildReport(g, empty, empty, [], []);
+        Assert.Contains("## Most important code files (top 25)", md);
+        Assert.Contains("| Sales/modDb.bas | Shop | 1 | 1 |  |", md);        // frmMain uses it; no cluster
+        Assert.DoesNotContain("| Sales/frmMain.frm |", md);                   // nothing uses it: no rank
+        Assert.Contains("## Most important database objects (top 25)", md);
+        Assert.Contains("| Orders | table | 2 | 1 |", md);
+        Assert.True(md.IndexOf("| Orders | table", StringComparison.Ordinal) < md.IndexOf("| usp_Save | proc", StringComparison.Ordinal));
+        Assert.Contains("## Most important projects (top 15)", md);
+        Assert.Contains("0 clusters of 3+ files (0 files); 0 of them cross folders.", md);
+
+        var c = CodeGraph.Tests.MetricsTests.CrossRepoCluster();
+        CodeGraph.Analysis.Metrics.Apply(c);
+        md = Report.BuildReport(c, empty, empty, [], []);
+        Assert.Contains("5 clusters of 3+ files (21 files); 1 of them cross folders.", md);
+        Assert.Contains("| 1 | 5 | 2 | Api/Ctl (3), Web/src (2) | a1.cs, a2.cs, a3.cs |", md);
+    }
+
+    [Fact]
     public void Report_without_problems_says_none()
     {
         var md = Report.BuildReport(new CodeGraph.Model.Graph(), new Dictionary<string, int>(), new Dictionary<string, int>(), [], []);

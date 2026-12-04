@@ -194,6 +194,54 @@ public class QueryTests
     }
 
     [Fact]
+    public void Impact_can_follow_only_some_relations()
+    {
+        var g = SampleGraph.Create();
+        var only = GraphQuery.Relations(g, " WRITES ");
+        Assert.Equal(["writes"], only!);
+        var text = Run(w => GraphQuery.Impact(g, "Orders", w, only: only));
+        Assert.Equal(
+            "Impact of changing Orders (db_table) (up to 3 steps, following only writes): 2 things\n\n" +
+            "(database)\n" +
+            "   db_proc: usp_Save\n" +
+            "Order Entry\n" +
+            "   Sales/frmMain.frm: Save\n", text);   // modDb.Load is reached only through executes
+        Assert.Contains("Sales/modDb.bas: Load", Run(w => GraphQuery.Impact(g, "Orders", w, only: GraphQuery.Relations(g, "writes,executes"))));
+        Assert.Null(GraphQuery.Relations(g, " , "));
+        Assert.Null(GraphQuery.Relations(g, null));
+        var ex = Assert.Throws<CodeGraphException>(() => GraphQuery.Relations(g, "writes,nope"));
+        Assert.Equal("Unknown relation 'nope'. Relations in the graph: calls, contains, executes, writes", ex.Message);
+    }
+
+    [Fact]
+    public void Impact_and_show_give_the_totals_over_all_steps()
+    {
+        var g = SampleGraph.Create();
+        Assert.DoesNotContain("Over all steps", Run(w => GraphQuery.Impact(g, "Orders", w)));   // no measures yet
+        CodeGraph.Analysis.Metrics.Apply(g);
+        var text = Run(w => GraphQuery.Impact(g, "Orders", w, depth: 1));
+        Assert.StartsWith("Impact of changing Orders (db_table) (up to 1 step): 2 things\n" +
+                          "Over all steps: 2 files in 1 project depend on it; importance 100/100\n\n", text);
+        Assert.DoesNotContain("Over all steps", Run(w => GraphQuery.Impact(g, "Orders", w, only: GraphQuery.Relations(g, "writes"))));
+        Assert.Contains("Over all steps: 1 other file in 1 project depends on it", Run(w => GraphQuery.Impact(g, "Sales/modDb.bas", w)));
+        var show = Run(w => GraphQuery.Show(g, "Orders", w));
+        Assert.Contains("\n  importance: 100\n  importance_rank: 1\n  dependent_files: 2\n  dependent_projects: 1\n", show);
+
+        var attrs = Structured.Show(g, "db:Orders", 40, null, "both")["attributes"]!;
+        Assert.Equal(2, (int)attrs["dependent_files"]!);
+        Assert.Equal(1, (int)attrs["importance_rank"]!);
+        var all = Structured.Impact(g, "db:Orders", 1)["all_steps"]!;
+        Assert.Equal(2, (int)all["dependent_files"]!);
+        Assert.Equal(1, (int)all["dependent_projects"]!);
+        Assert.Equal(100, (int)all["importance"]!);
+        var filtered = Structured.Impact(g, "db:Orders", 3, GraphQuery.Relations(g, "writes"));
+        Assert.Null(filtered["all_steps"]);
+        Assert.Equal(["writes"], filtered["relations"]!.AsArray().Select(x => (string)x!));
+        Assert.Equal(2, (int)filtered["total"]!);
+        Assert.Null(Structured.Impact(g, SampleGraph.Load, 3)["all_steps"]);   // routines have no totals
+    }
+
+    [Fact]
     public void Impact_respects_depth_and_includes_contained_symbols()
     {
         var g = SampleGraph.Create();

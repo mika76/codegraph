@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using CodeGraph.Analysis;
 using CodeGraph.Model;
 
 namespace CodeGraph.Query;
@@ -88,7 +89,7 @@ public static class Structured
         var n = g.GetNode(nid)!;
         var node = NodeJson(g, nid);
         var attrs = new JsonObject();
-        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "routes", "database" })
+        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "routes", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster })
             if (CodeGraph.Knowledge.KnowledgeLoader.Truthy(n.Data[k]))
                 attrs[k] = n.Data[k]!.DeepClone();
         bool wantOut = direction is "both" or "out", wantIn = direction is "both" or "in";
@@ -123,11 +124,12 @@ public static class Structured
 
     /// <summary>
     /// Everything that depends on the node within <paramref name="depth"/> steps, nearest first, each with its
-    /// distance and the projects its file is built into.
+    /// distance and the projects its file is built into. <paramref name="only"/> follows just those relations;
+    /// without it, a file, project or DB object also carries its totals over all steps (from the build).
     /// </summary>
-    public static JsonObject Impact(Graph g, string nid, int depth)
+    public static JsonObject Impact(Graph g, string nid, int depth, IReadOnlySet<string>? only = null)
     {
-        var (start, seen) = GraphQuery.Reach(g, nid, depth);
+        var (start, seen) = GraphQuery.Reach(g, nid, depth, only);
         var affected = seen.Where(kv => !start.Contains(kv.Key) && g.HasNode(kv.Key))
             .OrderBy(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).ToList();
         var items = new JsonArray();
@@ -138,7 +140,7 @@ public static class Structured
             if (Projects(g, id) is { Count: > 0 } projs) o["projects"] = Arr(projs.Select(p => (JsonNode?)p));
             items.Add((JsonNode?)o);
         }
-        return new JsonObject
+        var res = new JsonObject
         {
             ["node"] = NodeJson(g, nid),
             ["depth"] = depth,
@@ -146,6 +148,17 @@ public static class Structured
             ["affected"] = items,
             ["truncated"] = affected.Count > MaxItems,
         };
+        if (only is not null) res["relations"] = Arr(only.Order(StringComparer.Ordinal).Select(r => (JsonNode?)r));
+        else if (g.GetNode(nid) is { } n && n.Int(Metrics.DependentFiles) is { } df)
+        {
+            res["all_steps"] = new JsonObject
+            {
+                [Metrics.DependentFiles] = df,
+                [Metrics.DependentProjects] = n.Int(Metrics.DependentProjects) ?? 0,
+            };
+            if (n.Int(Metrics.Importance) is { } imp) ((JsonObject)res["all_steps"]!)[Metrics.Importance] = imp;
+        }
+        return res;
     }
 
     /// <summary>Names of the projects the node's file is built into (a project is its own).</summary>

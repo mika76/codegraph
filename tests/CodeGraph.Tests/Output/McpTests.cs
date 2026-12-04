@@ -269,6 +269,30 @@ public sealed class McpTests : IDisposable
     }
 
     [Fact]
+    public void Impact_follows_only_the_given_relations_and_reports_totals()
+    {
+        var s = Server();
+        var (text, err) = Call(s, "impact", new JsonObject { ["name"] = "db:Orders", ["relations"] = "writes" });
+        Assert.False(err);
+        Assert.Contains("following only writes", text);
+        Assert.DoesNotContain("modDb.bas", text);
+        var (bad, isErr) = Call(s, "impact", new JsonObject { ["name"] = "db:Orders", ["relations"] = "writes, nope" });
+        Assert.True(isErr);
+        Assert.StartsWith("Unknown relation 'nope'. Relations in the graph:", bad);
+        Assert.Null(Data(s, "impact", new JsonObject { ["name"] = "db:Orders" })["all_steps"]);   // built without measures
+
+        var g = SampleGraph.Create();
+        CodeGraph.Analysis.Metrics.Apply(g);
+        g.Save(GraphPath);
+        var fresh = Server();
+        var all = Data(fresh, "impact", new JsonObject { ["name"] = "db:Orders" })["all_steps"]!;
+        Assert.Equal(2, (int)all["dependent_files"]!);
+        Assert.Contains("Over all steps: 2 files", Call(fresh, "impact", new JsonObject { ["name"] = "db:Orders" }).Text);
+        Assert.Equal(["writes"], Data(fresh, "impact", new JsonObject { ["name"] = "db:Orders", ["relations"] = "writes" })["relations"]!
+            .AsArray().Select(x => (string)x!));
+    }
+
+    [Fact]
     public void Structured_impact_path_source_and_errors()
     {
         var s = Server();

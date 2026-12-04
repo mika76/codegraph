@@ -8,7 +8,7 @@ Machine- and company-specific context is in `CLAUDE.local.md` (git-ignored) when
 
 Build the exe with `.\publish.ps1` (-> `publish\codegraph.exe`; the native link step needs the VS C++ workload and
 the script puts `vswhere.exe` on PATH). Run: `.\publish\codegraph.exe build [--full] [--no-vault] | search <text> | show <name> [--relation R] [--direction in|out|both] [--ids] |
-impact <name> [--depth N] | path <a> <b> | db-usage <name> | mcp | release-snapshot <ver> | init`. Without the native toolchain:
+impact <name> [--depth N] [--relation R1,R2] | path <a> <b> | db-usage <name> | mcp | release-snapshot <ver> | init`. Without the native toolchain:
 `dotnet run --project src\CodeGraph -c Release -- <command>`.
 Config: `codegraph.json` (JSON with comments: repos, ignores, vault, `releases.json`, `knowledge.json`,
 `proc_prefixes`). These three files are the user's own and git-ignored; `codegraph init` writes the examples from
@@ -69,6 +69,12 @@ Config: `codegraph.json` (JSON with comments: repos, ignores, vault, `releases.j
   `Url.Action` endpoints (`X["conventional"]`) resolve to `<Ctrl>Controller.<Action>` in the same repo first.
   C# interface calls also link to implementations.
 - `Model/Graph.cs` - nodes/edges whose attributes are `JsonObject`s (written as-is to graph.json).
+- `Analysis/Metrics.cs` - whole-graph measures run by `build` after knowledge is applied, stored on file / project /
+  DB nodes: `dependent_files`/`dependent_projects` (transitive dependents with `impact`'s rules and no depth limit:
+  SCC condensation of `GraphQuery.ReverseDeps` + bit sets; tests check it against `Reach` on random graphs),
+  `importance`/`importance_rank` (PageRank over `DepRels` minus `ships`, excess over the teleport floor summed over
+  contained nodes), `cluster` on files (Louvain, resolution 2, on file-level code links). Report sections, vault
+  frontmatter/"Same cluster", `show` and `impact` read these attributes. `impact --relation` filters `ReverseDeps`.
 - `Knowledge/` (releases.json, releases from git branch names, knowledge.json facts/notes plus per-repo `repo_knowledge` files whose names resolve in that repo first, release-snapshot; `KnowledgeWriter` inserts a fact/note as text so comments survive; `KnowledgeReview` compares names with the last build via `codegraph-out/knowledge-state.json` for the report's "Knowledge to review"),
   `Output/Views.cs` (rollups for output), `Output/Obsidian.cs` (vault: a note per repo, area, project, solution, file,
   DB object, library, release, concept, item; links to a repo open `Repos/<name>`; manifest-based sync, only rewrites

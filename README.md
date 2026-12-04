@@ -37,6 +37,9 @@ StaffApp
   is linked to the function in your own C++ DLL; an installer is linked to the projects whose output it ships.
 - **Get new people up to speed.** Every project, file, table and procedure gets a note with what it contains, what
   it uses and what uses it. Obsidian's graph view and backlinks make the structure explorable.
+- **See what carries the load.** Every file, project, table and procedure gets an importance score (PageRank over
+  the dependency links) and a count of everything that depends on it over every step. Files are grouped into
+  clusters that use each other, and the report points out clusters that cut across folders or repositories.
 - **Find dead weight.** The report lists tables and procedures nothing seems to use, source files that are in no
   project, project files that reference missing files, and procedures called from code that don't exist.
 - **Track releases.** Record which module versions shipped in which release (or let release branch names do it),
@@ -126,6 +129,7 @@ What's coming next: [roadmap](docs/ROADMAP.md).
 | Only the graph and report, no vault | `codegraph build --no-vault` |
 | "What is it called exactly?" | `codegraph search text [--kind K] [--repo R]` |
 | "What uses X?" / "What breaks if I change X?" | `codegraph show X [--relation R] [--direction in\|out]` / `codegraph impact X [--depth N]` |
+| "What writes X, only?" | `codegraph impact X --relation writes` (any comma-separated relations, e.g. `reads,writes,calls_api`) |
 | "How does A reach B?" | `codegraph path A B` |
 | Let an AI assistant query the graph | `codegraph mcp` (started by the MCP client, see the [agents guide](docs/agents.md)) |
 | Cutting a release | `codegraph release-snapshot 2.5` (then edit `releases.json`) |

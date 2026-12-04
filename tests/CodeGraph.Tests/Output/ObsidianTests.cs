@@ -164,6 +164,29 @@ public sealed class ObsidianTests : IDisposable
     }
 
     [Fact]
+    public void Measured_notes_carry_importance_dependents_and_their_cluster()
+    {
+        var g = SampleGraph.Create();
+        CodeGraph.Analysis.Metrics.Apply(g);
+        var notes = Obsidian.Render(g, Cfg());
+        var mod = notes["Code/Shop/Sales/modDb.bas.md"];
+        Assert.Contains("\ndependent_files: 1\ndependent_projects: 1\nimportance: 100\nimportance_rank: 1\ntags:", mod);
+        Assert.Contains("Over all steps: 1 other file in 1 project depends on it; importance 100/100.", mod);
+        Assert.Contains("Over all steps: 2 files in 1 project depend on it", notes["Database/Tables/Orders.md"]);
+        Assert.DoesNotContain("## Same cluster", mod);
+
+        var c = CodeGraph.Tests.MetricsTests.CrossRepoCluster();
+        CodeGraph.Analysis.Metrics.Apply(c);
+        notes = Obsidian.Render(c, Cfg());
+        var a1 = notes.Single(kv => kv.Key.EndsWith("/a1.cs.md", StringComparison.Ordinal)).Value;
+        Assert.Contains("cluster: 1", a1);
+        Assert.Contains("## Same cluster\n\nCluster 1: files that use each other more than they use the rest (most important first).\n\n- [[", a1);
+        Assert.Contains("|w2.ts]]", a1);
+        Assert.DoesNotContain("|a1.cs]]", a1[a1.IndexOf("## Same cluster", StringComparison.Ordinal)..]);   // not itself
+        Assert.DoesNotContain("## Same cluster", notes.Single(kv => kv.Key.EndsWith("/x1.ts.md", StringComparison.Ordinal)).Value);
+    }
+
+    [Fact]
     public void Repos_get_their_own_page_with_notes_facts_and_contents()
     {
         var g = SampleGraph.Create();

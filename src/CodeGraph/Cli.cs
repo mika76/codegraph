@@ -11,8 +11,9 @@ public static class Cli
                                                          find nodes by name, path or id (prints their ids)
                 codegraph show <name> [--relation R] [--direction in|out|both] [--limit N] [--ids]
                                                          a project/file/routine/DB object and its connections
-                codegraph impact <name> [--depth N] [--ids]
-                                                         what depends on it (directly or indirectly)
+                codegraph impact <name> [--depth N] [--relation R1,R2] [--ids]
+                                                         what depends on it (directly or indirectly; only
+                                                         following the given relations)
                 codegraph path <a> <b> [--max-len N]     how two things are connected (chains up to N steps)
                 codegraph db-usage <name> [--depth N] [--ids]
                                                          who reads/writes a table, column or procedure, up to the screens
@@ -81,7 +82,8 @@ public static class Cli
             {
                 int depth = Number(TakeOption(args, "--depth"), "--depth", 3, 1);
                 bool ids = TakeFlag(args, "--ids");
-                return Commands.Impact(cfg, Single(args, "name", cmd), depth, ids);
+                string? relations = TakeOption(args, "--relation");
+                return Commands.Impact(cfg, Single(args, "name", cmd), depth, ids, relations);
             }
             case "path":
                 int maxLen = Number(TakeOption(args, "--max-len"), "--max-len", 8, 1);

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using CodeGraph.Analysis;
 using CodeGraph.Build;
 using CodeGraph.Knowledge;
 using CodeGraph.Model;
@@ -29,6 +30,9 @@ public static class Commands
         string statePath = System.IO.Path.Combine(cfg.Output, KnowledgeReview.FileName);
         var review = KnowledgeReview.Load(statePath);
         KnowledgeLoader.ApplyKnowledge(g, KnowledgeLoader.KnowledgeFiles(cfg), warnings, review);
+        var msw = Stopwatch.StartNew();
+        Metrics.Apply(g);
+        Console.WriteLine($"Measures (dependents, importance, clusters) in {msw.Elapsed.TotalSeconds:0.0}s");
         g.Meta["generated"] = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
         g.Meta["repos"] = new JsonArray(cfg.Repos
             .Select(r => (JsonNode?)new JsonObject { ["name"] = r.Name, ["path"] = r.Path }).ToArray());
@@ -77,9 +81,10 @@ public static class Commands
         return 0;
     }
 
-    public static int Impact(Config cfg, string name, int depth, bool ids = false)
+    public static int Impact(Config cfg, string name, int depth, bool ids = false, string? relations = null)
     {
-        GraphQuery.Impact(LoadGraph(cfg), name, Console.Out, depth, ids);
+        var g = LoadGraph(cfg);
+        GraphQuery.Impact(g, name, Console.Out, depth, ids, GraphQuery.Relations(g, relations));
         return 0;
     }
 

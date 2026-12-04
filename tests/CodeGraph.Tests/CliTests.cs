@@ -60,6 +60,16 @@ public sealed class CliTests : IDisposable
     }
 
     [Fact]
+    public void Impact_follows_only_the_relations_asked_for()
+    {
+        string writes = Run("impact", "Orders", "--relation", "writes");
+        Assert.Contains("(up to 3 steps, following only writes): 2 things", writes);
+        Assert.DoesNotContain("modDb.bas", writes);
+        Assert.Contains("modDb.bas", Run("impact", "Orders", "--relation", "writes,executes"));
+        Assert.StartsWith("Unknown relation 'nope'. Relations in the graph:", Error("impact", "Orders", "--relation", "nope"));
+    }
+
+    [Fact]
     public void Unknown_options_and_bad_values_say_what_is_wrong()
     {
         Assert.StartsWith("Unknown option for show: --dir", Error("show", "Orders", "--dir", "out"));

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using CodeGraph.Analysis;
 using CodeGraph.Model;
 
 namespace CodeGraph.Query;
@@ -223,7 +224,7 @@ public static class GraphQuery
         if (nid is null) return;
         var n = g.GetNode(nid)!;
         w.WriteLine(Label(g, nid) + (ids ? $"  {{{nid}}}" : ""));
-        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "database" })
+        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster })
         {
             var val = n.Data[k];
             if (!CodeGraph.Knowledge.KnowledgeLoader.Truthy(val)) continue;
@@ -275,16 +276,19 @@ public static class GraphQuery
     /// <summary>
     /// Everything that (directly or indirectly) depends on the given node, grouped by project. Files built into more
     /// than two projects are listed once under "(shared files)"; DB objects and other nodes (reports, patches, ...)
-    /// by kind. <paramref name="ids"/> adds each file's node id.
+    /// by kind. <paramref name="ids"/> adds each file's node id. <paramref name="only"/> follows just those relations.
     /// </summary>
-    public static void Impact(Graph g, string name, TextWriter w, int depth = 3, bool ids = false)
+    public static void Impact(Graph g, string name, TextWriter w, int depth = 3, bool ids = false, IReadOnlySet<string>? only = null)
     {
         var nid = Choose(g, name, w);
         if (nid is null) return;
-        var (start, seen) = Reach(g, nid, depth);
+        var (start, seen) = Reach(g, nid, depth, only);
         var affected = seen.Keys.Where(s => !start.Contains(s)).ToList();
+        string via = only is null ? "" : $", following only {string.Join(", ", only.Order(StringComparer.Ordinal))}";
         w.WriteLine($"Impact of changing {Label(g, nid)}{(ids ? $"  {{{nid}}}" : "")} " +
-                    $"(up to {depth} step{(depth == 1 ? "" : "s")}): {affected.Count} thing{(affected.Count == 1 ? "" : "s")}\n");
+                    $"(up to {depth} step{(depth == 1 ? "" : "s")}{via}): {affected.Count} thing{(affected.Count == 1 ? "" : "s")}");
+        if (only is null && Metrics.TotalLine(g.GetNode(nid)!) is { } total) w.WriteLine(total);
+        w.WriteLine();
         var byProj = new Dictionary<string, Dictionary<string, HashSet<string>>>();
         HashSet<string> Bucket(string proj, string key)
         {
@@ -365,13 +369,15 @@ public static class GraphQuery
 
     /// <summary>
     /// Who depends on each node, one step back: the sources of dependency relations, plus a form / class for its init
-    /// members and a view for the action that renders it.
+    /// members and a view for the action that renders it. With <paramref name="only"/> just those relations are
+    /// followed (a form's init members then only when it includes "contains").
     /// </summary>
-    public static Dictionary<string, List<string>> ReverseDeps(Graph g)
+    public static Dictionary<string, List<string>> ReverseDeps(Graph g, IReadOnlySet<string>? only = null)
     {
         var inn = new Dictionary<string, List<string>>();
         foreach (var e in g.Edges)
         {
+            if (only is not null && !only.Contains(e.Relation)) continue;
             // a knowledge fact "A <relation> B" is recorded because A depends on B where the code does not show it
             if (DepRels.Contains(e.Relation) || e.Data["custom"] is JsonValue cv && cv.TryGetValue(out bool custom) && custom)
                 GetOrAdd(inn, e.Target).Add(e.Source);
@@ -386,13 +392,31 @@ public static class GraphQuery
     }
 
     /// <summary>
+    /// The relations a comma-separated list names, as spelled in the graph (any case); null for an empty list.
+    /// An unknown name is an error that lists the relations the graph has.
+    /// </summary>
+    public static HashSet<string>? Relations(Graph g, string? list)
+    {
+        var names = (list ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (names.Length == 0) return null;
+        var known = g.Edges.Select(e => e.Relation).Distinct().ToDictionary(r => r, r => r, StringComparer.OrdinalIgnoreCase);
+        var res = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var n in names)
+            res.Add(known.TryGetValue(n, out var r) ? r
+                : throw new CodeGraphException($"Unknown relation '{n}'. Relations in the graph: " +
+                                               string.Join(", ", known.Values.Order(StringComparer.Ordinal))));
+        return res;
+    }
+
+    /// <summary>
     /// What impact follows from a node: <c>Start</c> is the node and everything it contains (a file / type / project
     /// is affected through its symbols too), <c>Seen</c> every node reached within <paramref name="depth"/> steps
     /// with its distance (0 for the start set).
     /// </summary>
-    public static (HashSet<string> Start, Dictionary<string, int> Seen) Reach(Graph g, string nid, int depth)
+    public static (HashSet<string> Start, Dictionary<string, int> Seen) Reach(Graph g, string nid, int depth,
+        IReadOnlySet<string>? only = null)
     {
-        var inn = ReverseDeps(g);
+        var inn = ReverseDeps(g, only);
         var contains = new Dictionary<string, List<string>>();
         foreach (var e in g.Edges)
             if (e.Relation == "contains")

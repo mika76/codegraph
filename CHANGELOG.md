@@ -9,6 +9,20 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 
 ## [Unreleased]
 
+### ✨ Added
+- ⭐ **Importance**: files, projects and database objects get an importance score (PageRank over the dependency
+  links, so a thing counts more when important things use it), stored as `importance` (percentile 0-100) and
+  `importance_rank`. The report lists the most important code files, database objects and projects.
+- 🌊 **Dependents over every step**: `dependent_files` and `dependent_projects` count everything that depends on a
+  file, project or database object without a depth limit, computed once per build (well under a second).
+  `impact` and `show` print them, and the MCP `impact` result has them as `all_steps`.
+- 🧩 **Clusters**: files that use each other more than they use the rest are grouped (Louvain community detection)
+  and numbered in `cluster`. The report lists clusters that span several folders or repositories, and each file's
+  vault note links to the rest of its cluster.
+- 🔎 **`impact --relation R1,R2`** (MCP: `relations`) follows only the given relations, e.g. `writes` for what
+  writes a table, or `calls_api` for the screens that call an endpoint.
+- 📝 Vault notes carry the new measures in their frontmatter (for Dataview queries) and a line with the totals.
+
 ## [0.6.0] - 2026-11-13
 
 🗂️ Repositories get their own vault pages, so notes and facts about a repository are finally visible in Obsidian.

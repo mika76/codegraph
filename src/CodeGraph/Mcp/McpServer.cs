@@ -184,11 +184,14 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
         Tool("impact",
             "Everything that depends on a node, directly or indirectly (callers, readers and writers, importers, " +
             "installers that ship it ...), grouped by project and file. Use before changing a table, procedure, " +
-            "routine, file or project.",
+            "routine, file or project. Follow only some relations for a narrower question, e.g. relations=reads,writes " +
+            "(what reads or writes it) or calls_api (the screens that call an endpoint). Without relations, a file, " +
+            "project or DB object also gets its totals over all steps and its importance (0-100).",
             new JsonObject
             {
                 ["name"] = Str(NameHelp),
                 ["depth"] = Int("How many steps to follow.", 3),
+                ["relations"] = Str("Only follow these relations (comma-separated, e.g. reads,writes,calls_api)."),
             }, "name"),
         Tool("path",
             "The shortest chain connecting two nodes. A one-way chain (from uses ... to, or to uses ... from) is " +
@@ -350,6 +353,11 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             "impact" => new JsonObject
             {
                 ["node"] = NodeSchema(), ["depth"] = T("integer"), ["total"] = T("integer"), ["truncated"] = T("boolean"),
+                ["relations"] = ArrOf(T("string")),
+                ["all_steps"] = Obj(new JsonObject
+                {
+                    ["dependent_files"] = T("integer"), ["dependent_projects"] = T("integer"), ["importance"] = T("integer"),
+                }, "dependent_files", "dependent_projects"),
                 ["affected"] = ArrOf(With(NodeSchema(), ("distance", T("integer")), ("projects", ArrOf(T("string"))))),
             },
             "path" => new JsonObject
@@ -555,7 +563,10 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
         var g = Current();
         string id = Pick(a, "name");
         int depth = Num(a, "depth", 3, 1, 10);
-        return (Query(w => GraphQuery.Impact(g, id, w, depth, ids: true)), Structured.Impact(g, id, depth));
+        HashSet<string>? only;
+        try { only = GraphQuery.Relations(g, Text(a, "relations")); }
+        catch (CodeGraphException ex) { throw new ToolException(ex.Message); }
+        return (Query(w => GraphQuery.Impact(g, id, w, depth, ids: true, only)), Structured.Impact(g, id, depth, only));
     }
 
     private (string, JsonObject) PathTool(JsonObject a)

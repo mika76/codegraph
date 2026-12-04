@@ -39,6 +39,25 @@ public sealed class SampleCodebaseTests : IDisposable
         try { Directory.Delete(_tmp, true); } catch (IOException) { }
     }
 
+    [Fact]
+    public void Measures_agree_with_impact_and_reach_the_report()
+    {
+        CodeGraph.Analysis.Metrics.Apply(_g);
+        int measured = 0;
+        foreach (var n in _g.Nodes.Where(CodeGraph.Analysis.Metrics.IsSubject))
+        {
+            var (files, projects) = MetricsTests.Expected(_g, n.Id);
+            Assert.True(files == n.Int(CodeGraph.Analysis.Metrics.DependentFiles), $"{n.Id}: files {files} != {n.Int("dependent_files")}");
+            Assert.True(projects == n.Int(CodeGraph.Analysis.Metrics.DependentProjects), $"{n.Id}: projects {projects}");
+            if (n.Int(CodeGraph.Analysis.Metrics.DependentFiles) > 0) measured++;
+        }
+        Assert.True(measured > 5, $"only {measured} things have dependents");
+        Assert.Contains(_g.Nodes, n => n.Int(CodeGraph.Analysis.Metrics.ImportanceRank) == 1 && n.Kind == "file");
+        var md = Report.BuildReport(_g, new Dictionary<string, int>(), new Dictionary<string, int>(), _errors, new List<string>());
+        Assert.Contains("## Most important code files (top 25)", md);
+        Assert.Contains("## Clusters that cross folders", md);
+    }
+
     private bool Has(string s, string t, string rel) => _g.GetEdge(s, t, rel) is not null;
 
     private void AssertEdge(string s, string t, string rel)
