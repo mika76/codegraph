@@ -83,6 +83,24 @@ public class ViewsReportTests
     }
 
     [Fact]
+    public void Report_does_not_count_uncounted_users()
+    {
+        var empty = new Dictionary<string, int>();
+        var g = SampleGraph.Create();
+        Assert.DoesNotContain("| proc | usp_Save |", Report.BuildReport(g, empty, empty, [], []));
+        g.GetNode(SampleGraph.FDb)!.Data["uncounted"] = true;
+        var md = Report.BuildReport(g, empty, empty, [], []);
+        Assert.Contains("## Possibly unused database objects (2)", md);
+        Assert.Contains("| proc | usp_Save |", md);   // only modDb.Load (uncounted) executes it
+        Assert.Contains("Uncounted files and items (see \"uncounted\" in the config) may touch them.", md);
+        Assert.Contains("| usp_Save | proc | 0 | 0 |", md);
+        Assert.Contains("| Sales/modDb.bas | Shop | 1 |", md);          // used by frmMain, which counts
+        g.GetNode(SampleGraph.FDb)!.Data.Remove("uncounted");
+        g.GetNode(SampleGraph.FMain)!.Data["uncounted"] = true;
+        Assert.DoesNotContain("| Sales/modDb.bas | Shop |", Report.BuildReport(g, empty, empty, [], []));   // its only user does not count
+    }
+
+    [Fact]
     public void Report_without_problems_says_none()
     {
         var md = Report.BuildReport(new CodeGraph.Model.Graph(), new Dictionary<string, int>(), new Dictionary<string, int>(), [], []);

@@ -75,6 +75,9 @@ Config: `codegraph.json` (JSON with comments: repos, ignores, vault, `releases.j
   `importance`/`importance_rank` (PageRank over `DepRels` minus `ships`, excess over the teleport floor summed over
   contained nodes), `cluster` on files (Louvain, resolution 2, on file-level code links). Report sections, vault
   frontmatter/"Same cluster", `show` and `impact` read these attributes. `impact --relation` filters `ReverseDeps`.
+  `uncounted` (config patterns, per repo too, and extractors with `uncounted: true`) marks files/items in
+  `Builder.Uncounted()`; `Metrics.IsUncounted` (the node or its file) keeps them out of the measures, the report's
+  usage counts and impact lists (`Reach` does not follow through them; `GraphQuery.Split` counts them).
 - `Knowledge/` (releases.json, releases from git branch names, knowledge.json facts/notes plus per-repo `repo_knowledge` files whose names resolve in that repo first, release-snapshot; `KnowledgeWriter` inserts a fact/note as text so comments survive; `KnowledgeReview` compares names with the last build via `codegraph-out/knowledge-state.json` for the report's "Knowledge to review"),
   `Output/Views.cs` (rollups for output), `Output/Obsidian.cs` (vault: a note per repo, area, project, solution, file,
   DB object, library, release, concept, item; links to a repo open `Repos/<name>`; manifest-based sync, only rewrites

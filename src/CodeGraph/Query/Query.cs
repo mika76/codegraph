@@ -224,7 +224,7 @@ public static class GraphQuery
         if (nid is null) return;
         var n = g.GetNode(nid)!;
         w.WriteLine(Label(g, nid) + (ids ? $"  {{{nid}}}" : ""));
-        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster })
+        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster, Metrics.UncountedKey })
         {
             var val = n.Data[k];
             if (!CodeGraph.Knowledge.KnowledgeLoader.Truthy(val)) continue;
@@ -283,12 +283,38 @@ public static class GraphQuery
         var nid = Choose(g, name, w);
         if (nid is null) return;
         var (start, seen) = Reach(g, nid, depth, only);
-        var affected = seen.Keys.Where(s => !start.Contains(s)).ToList();
+        var (affected, uncounted) = Split(g, seen.Keys.Where(s => !start.Contains(s)));
         string via = only is null ? "" : $", following only {string.Join(", ", only.Order(StringComparer.Ordinal))}";
         w.WriteLine($"Impact of changing {Label(g, nid)}{(ids ? $"  {{{nid}}}" : "")} " +
                     $"(up to {depth} step{(depth == 1 ? "" : "s")}{via}): {affected.Count} thing{(affected.Count == 1 ? "" : "s")}");
         if (only is null && Metrics.TotalLine(g.GetNode(nid)!) is { } total) w.WriteLine(total);
         w.WriteLine();
+        ImpactBody(g, affected, w, ids);
+        if (uncounted.Count > 0) w.WriteLine($"plus {UncountedText(g, uncounted)}");
+    }
+
+    /// <summary>Affected things that count, and the uncounted ones (copies such as patch scripts, per the config).</summary>
+    public static (List<string> Counted, List<string> Uncounted) Split(Graph g, IEnumerable<string> ids)
+    {
+        var counted = new List<string>();
+        var uncounted = new List<string>();
+        foreach (var id in ids)
+            (g.GetNode(id) is { } n && Metrics.IsUncounted(g, n) ? uncounted : counted).Add(id);
+        return (counted, uncounted);
+    }
+
+    /// <summary>"390 uncounted files" / "623 uncounted: 400 files, 223 patch" (kinds as in the graph).</summary>
+    public static string UncountedText(Graph g, IReadOnlyCollection<string> ids)
+    {
+        var kinds = ids.GroupBy(id => g.GetNode(id)?.Kind ?? "?").Select(gr => (Kind: gr.Key, Count: gr.Count()))
+            .OrderByDescending(x => x.Count).ThenBy(x => x.Kind, StringComparer.Ordinal).ToList();
+        if (kinds.Count == 1 && kinds[0].Kind == "file") return $"{ids.Count} uncounted file{(ids.Count == 1 ? "" : "s")}";
+        return $"{ids.Count} uncounted: " + string.Join(", ", kinds.Select(k => k.Kind == "file"
+            ? $"{k.Count} file{(k.Count == 1 ? "" : "s")}" : $"{k.Count} {k.Kind}"));
+    }
+
+    private static void ImpactBody(Graph g, List<string> affected, TextWriter w, bool ids)
+    {
         var byProj = new Dictionary<string, Dictionary<string, HashSet<string>>>();
         HashSet<string> Bucket(string proj, string key)
         {
@@ -438,7 +464,8 @@ public static class GraphQuery
                 if (!seen.ContainsKey(src))
                 {
                     seen[src] = seen[cur] + 1;
-                    q.Enqueue(src);
+                    // an uncounted node (a copy, like a patch script) is reached but uses nothing: nothing follows from it
+                    if (g.GetNode(src) is not { } sn || !Metrics.IsUncounted(g, sn)) q.Enqueue(src);
                 }
         }
         return (start, seen);

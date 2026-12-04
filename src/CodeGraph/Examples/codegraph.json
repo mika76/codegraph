@@ -29,6 +29,13 @@
     // "**/wwwroot/js/pkg",
   ],
 
+  // Files that stay in the graph but don't count as using anything: copies such as patch or migration scripts.
+  // Left out of importance, dependents, clusters and the report's usage counts; impact counts them in one line.
+  // Patterns like "ignore"; a repo may have its own "uncounted" list, an extractor "uncounted": true.
+  "uncounted": [
+    // "Database/Patches",
+  ],
+
   // The repositories to scan (the name defaults to the folder name)
   "repos": [
     { "name": "MyApp", "path": "C:/src/MyApp" },

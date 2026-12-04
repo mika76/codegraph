@@ -8,6 +8,8 @@ public sealed class RepoConfig
     public string Name { get; set; } = "";
     public string Path { get; set; } = "";
     public List<string> Ignore { get; set; } = [];
+    /// <summary>Files of this repo that stay in the graph but do not count as using anything (see Config.Uncounted).</summary>
+    public List<string> Uncounted { get; set; } = [];
     /// <summary>The database the SQL scripts of this repo create (shown on its db: and col: nodes).</summary>
     public string? Database { get; set; }
     /// <summary>Folder (repo-relative) -> database, for repos with scripts of several databases; the deepest folder wins.</summary>
@@ -47,6 +49,8 @@ public sealed class ExtractorConfig
     public Dictionary<string, string> Namespaces { get; set; } = [];
     /// <summary>Link code string literals equal to "name" and/or "uses_file" values to the item (relation "opens").</summary>
     public List<string> ReferencedBy { get; set; } = [];
+    /// <summary>Its items (and the files they come from) stay in the graph but do not count as using anything.</summary>
+    public bool Uncounted { get; set; }
 }
 
 public sealed class ExtractorNode
@@ -103,6 +107,12 @@ public sealed class Config
     public string? Vault { get; set; }
     public List<RepoConfig> Repos { get; set; } = [];
     public List<string> Ignore { get; set; } = [];
+    /// <summary>
+    /// Files that stay in the graph (show, path, db_usage, vault) but do not count as using anything: copies such as
+    /// patch or migration scripts. Left out of the measures, the report's usage counts and impact's lists (impact
+    /// counts them). Patterns like <see cref="Ignore"/>.
+    /// </summary>
+    public List<string> Uncounted { get; set; } = [];
     public string? Releases { get; set; }
     public bool ReleasesFromBranches { get; set; } = true;
     public List<string> Knowledge { get; set; } = [];

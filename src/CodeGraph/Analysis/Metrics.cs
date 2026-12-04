@@ -43,8 +43,19 @@ public static class Metrics
 
     public static bool IsDb(Node n) => n.Kind.StartsWith("db_", StringComparison.Ordinal);
 
-    /// <summary>The nodes that get measures: files, projects and database objects.</summary>
+    /// <summary>The kinds that get measures: files, projects and database objects (unless uncounted).</summary>
     public static bool IsSubject(Node n) => n.Kind is "file" or "project" || IsDb(n);
+
+    /// <summary>The attribute the builder sets on files and items the config marks "uncounted".</summary>
+    public const string UncountedKey = "uncounted";
+
+    /// <summary>
+    /// Whether a node does not count as using anything: it is marked uncounted, or lives in a file that is (a DB object
+    /// is not part of the script that defines it).
+    /// </summary>
+    public static bool IsUncounted(Graph g, Node n) =>
+        n.Bool(UncountedKey)
+        || !IsDb(n) && n.Kind != "file" && n.Str("file") is { Length: > 0 } f && g.GetNode(f) is { } fn && fn.Bool(UncountedKey);
 
     /// <summary>Compute every measure and store it on the nodes (replacing earlier values).</summary>
     public static void Apply(Graph g)
@@ -81,6 +92,8 @@ public static class Metrics
         public readonly Dictionary<string, int> Of = new(StringComparer.Ordinal);
         public readonly int[] FileOf;
         public readonly List<int>[] Children;
+        /// <summary>Uncounted nodes (and what lives in an uncounted file): never a dependent, a user or a cluster member.</summary>
+        public readonly bool[] Skip;
 
         public Index(Graph g)
         {
@@ -94,6 +107,9 @@ public static class Metrics
                 FileOf[i] = n.Kind == "file" ? i
                     : !IsDb(n) && n.Str("file") is { Length: > 0 } f && Of.TryGetValue(f, out int fi) ? fi : -1;
             }
+            Skip = new bool[Nodes.Count];
+            for (int i = 0; i < Nodes.Count; i++)
+                Skip[i] = Nodes[i].Bool(UncountedKey) || FileOf[i] >= 0 && Nodes[FileOf[i]].Bool(UncountedKey);
             Children = new List<int>[Nodes.Count];
             foreach (var e in g.Edges)
                 if (e.Relation == "contains" && Of.TryGetValue(e.Source, out int s) && Of.TryGetValue(e.Target, out int t))
@@ -149,7 +165,7 @@ public static class Metrics
         var succ = new int[n][];
         for (int i = 0; i < n; i++)
             succ[i] = rev.TryGetValue(ix.Nodes[i].Id, out var srcs)
-                ? srcs.Where(ix.Of.ContainsKey).Select(s => ix.Of[s]).Where(s => s != i).Distinct().ToArray()
+                ? srcs.Where(ix.Of.ContainsKey).Select(s => ix.Of[s]).Where(s => s != i && !ix.Skip[s]).Distinct().ToArray()
                 : [];
 
         var (comp, order) = Scc(succ);
@@ -191,7 +207,7 @@ public static class Metrics
         for (int i = 0; i < n; i++)
         {
             var node = ix.Nodes[i];
-            if (!IsSubject(node)) continue;
+            if (!IsSubject(node) || ix.Skip[i]) continue;
             Array.Clear(scratch);
             var start = ix.StartSet(i);
             var inStart = start.ToHashSet();
@@ -361,7 +377,7 @@ public static class Metrics
         {
             bool dep = e.Relation != "ships" && (GraphQuery.DepRels.Contains(e.Relation)
                                                  || e.Data["custom"] is JsonValue cv && cv.TryGetValue(out bool custom) && custom);
-            if (dep && ix.Of.TryGetValue(e.Source, out int s) && ix.Of.TryGetValue(e.Target, out int t) && s != t)
+            if (dep && ix.Of.TryGetValue(e.Source, out int s) && ix.Of.TryGetValue(e.Target, out int t) && s != t && !ix.Skip[s])
                 (outs[s] ??= []).Add(t);
         }
         var adj = outs.Select(o => o is null ? [] : o.Order().ToArray()).ToArray();
@@ -391,7 +407,7 @@ public static class Metrics
         for (int i = 0; i < n; i++)
         {
             var node = ix.Nodes[i];
-            if (!IsSubject(node)) continue;
+            if (!IsSubject(node) || ix.Skip[i]) continue;
             double score = 0;
             foreach (int s in ix.StartSet(i)) score += Math.Max(0, pr[s] - floor);
             string grp = IsDb(node) ? "db" : node.Kind;
@@ -433,12 +449,12 @@ public static class Metrics
     /// </summary>
     private static void Clusters(Graph g)
     {
-        var files = g.Nodes.Where(n => n.Kind == "file").Select(n => n.Id).Order(StringComparer.Ordinal).ToList();
+        var files = g.Nodes.Where(n => n.Kind == "file" && !n.Bool(UncountedKey)).Select(n => n.Id).Order(StringComparer.Ordinal).ToList();
         var fi = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < files.Count; i++) fi[files[i]] = i;
         var fileOf = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var n in g.Nodes)
-            if (n.Kind == "file") fileOf[n.Id] = n.Id;
+            if (n.Kind == "file") { if (fi.ContainsKey(n.Id)) fileOf[n.Id] = n.Id; }
             else if (!IsDb(n) && n.Str("file") is { Length: > 0 } f && fi.ContainsKey(f)) fileOf[n.Id] = f;
         var pairs = new HashSet<(int, int)>();
         var codeRels = Output.Views.CodeRels.ToHashSet(StringComparer.Ordinal);

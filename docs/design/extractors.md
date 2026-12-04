@@ -109,6 +109,9 @@ so `impact Orders` lists the report, `show BusinessDay` lists every report that 
    the string. Exact matches only - no guessing from partial strings.
    Tip: `uses_file` (file names such as `Sales.rpt`) is precise; `name` also matches captions and labels that
    happen to read like a report name, so check the results before relying on it.
+   An extractor whose items are copies kept for history (database patches that repeat the database's own
+   scripts) may set `"uncounted": true`: its items and the files they come from stay in the graph but do not count
+   as using anything (see `uncounted` in the README).
 2. **One node per file** is the normal case (one definition file per report file, e.g. Crystal `.rpt` or
    DevExpress `.repx`); `items` stays for formats that hold several things per file, defaulting to the root.
 3. **XML and JSON only** for now. Other structured formats (INI, YAML, CSV, plain text with regex rules) are an

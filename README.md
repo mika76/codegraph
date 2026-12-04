@@ -294,10 +294,11 @@ components, Razor views (`.cshtml`), Rust, WiX installers (`.wixproj .wxs .wxi`)
 
 | Setting | Meaning |
 |---|---|
-| `repos` | `{ "name", "path", "ignore": [...], "database"?, "databases"? }` for each repository; `database` names the database its SQL scripts create, `databases` maps folders to databases (`{ "Billing/Db": "Billing" }`, the deepest folder wins). The name is shown on `db:` / `col:` nodes (`database`); objects with the same name in two databases are still one node |
+| `repos` | `{ "name", "path", "ignore": [...], "uncounted"?: [...], "database"?, "databases"? }` for each repository; `database` names the database its SQL scripts create, `databases` maps folders to databases (`{ "Billing/Db": "Billing" }`, the deepest folder wins). The name is shown on `db:` / `col:` nodes (`database`); objects with the same name in two databases are still one node |
 | `vault` | Obsidian vault folder (leave out to skip the vault) |
 | `output` | where `graph.json`, the report and the parse cache go (default `./codegraph-out`) |
 | `ignore` | extra ignore patterns for all repos |
+| `uncounted` | patterns (like `ignore`, also per repo in `repos`) for files that stay in the graph but don't count as using anything: copies such as patch or migration scripts. They are left out of the measures (importance, dependents, clusters) and the report's usage counts, and `impact` counts them in one line instead of listing them. `show`, `path`, `db_usage` and the vault still have them. An extractor with `"uncounted": true` marks its items, and the files they come from, the same way |
 | `releases`, `releases_from_branches`, `knowledge`, `repo_knowledge` | your own knowledge files (see above) |
 | `proc_prefixes` | optional stored procedure name prefixes, e.g. `["sp", "usp"]`: a string with one counts as a procedure name even away from database code (a module of constants), and is reported when no such procedure exists |
 | `extractors` | rules for your own XML/JSON formats (see [Your own file formats](#your-own-file-formats)) |

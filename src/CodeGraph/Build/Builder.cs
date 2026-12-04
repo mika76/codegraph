@@ -152,6 +152,7 @@ public sealed partial class Builder
         MemberOverrides();
         ItemReferences();
         Rollups();
+        Uncounted();
         var stats = new JsonObject();
         foreach (var (k, v) in _stats) stats[k] = v;
         _g.Meta["stats"] = stats;
@@ -167,6 +168,40 @@ public sealed partial class Builder
     }
 
     private readonly Dictionary<string, string> _firstSeen = [];
+
+    /// <summary>
+    /// Mark (<c>uncounted: true</c>) the files matched by the "uncounted" patterns (global and per repo), and the items
+    /// of extractors with "uncounted": true together with the files they come from. They stay in the graph but do not
+    /// count as using anything (Analysis/Metrics.IsUncounted).
+    /// </summary>
+    private void Uncounted()
+    {
+        var rules = new Dictionary<string, IgnoreRules>(StringComparer.OrdinalIgnoreCase);
+        foreach (var repo in _cfg.Repos)
+            if (_cfg.Uncounted.Count + repo.Uncounted.Count > 0)
+                rules[repo.Name] = new IgnoreRules([.. _cfg.Uncounted, .. repo.Uncounted]);
+        var extractors = _cfg.Extractors.Where(x => x.Uncounted).Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
+        if (rules.Count == 0 && extractors.Count == 0) return;
+        int n = 0;
+        void Mark(Node node)
+        {
+            if (node.Bool("uncounted")) return;
+            node["uncounted"] = true;
+            n++;
+        }
+        foreach (var node in _g.Nodes.ToList())
+        {
+            if (node.Kind == "file" && rules.TryGetValue(node.Str("repo") ?? "", out var r) && r.IsIgnored(node.Str("path") ?? ""))
+                Mark(node);
+            // an item defined in a file (not a node a link created, like a release)
+            else if (node.Str("extractor") is { } ex && extractors.Contains(ex) && node.Str("file") is { } f && _g.GetNode(f) is { } fn)
+            {
+                Mark(node);
+                Mark(fn);
+            }
+        }
+        if (n > 0) _stats["uncounted"] = n;
+    }
 
     private HashSet<string>? _columnNames;
 

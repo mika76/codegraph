@@ -93,11 +93,13 @@ public static class Report
         Sec("Projects", Table(["Project", "Type", "Lang", "Version", "Area", "Files", "LOC", "Missing members"], prows));
 
         // ---- most used DB objects
+        // copies the config marks uncounted (patch scripts ...) do not count as users
+        bool Counts(string id) => g.GetNode(id) is not { } x || !Metrics.IsUncounted(g, x);
         var use = new List<(int Nf, int Nobj, string Kind, string Name)>();
         foreach (var n in nodes)
         {
             if (!DbKinds.Contains(n.Kind)) continue;
-            var srcs = v.DbUsers.TryGetValue(n.Id, out var du) ? du.Keys.Select(k => k.Src).ToHashSet() : [];
+            var srcs = v.DbUsers.TryGetValue(n.Id, out var du) ? du.Keys.Select(k => k.Src).Where(Counts).ToHashSet() : [];
             int nf = srcs.Count(s => s.StartsWith("file:", StringComparison.Ordinal));
             use.Add((nf, srcs.Count - nf, n.Kind[3..], n.Name));
         }
@@ -106,7 +108,7 @@ public static class Report
             Table(["Object", "Kind", "Using files", "Using DB objects"], Rows(use.Take(25), u => [u.Name, u.Kind, u.Nf, u.Nobj])));
 
         // ---- hubs
-        var hubs = v.FileIn.Select(kv => (N: kv.Value.Count, F: kv.Key)).OrderBy(x => -x.N).ThenBy(x => x.F, o).Take(25).ToList();
+        var hubs = v.FileIn.Select(kv => (N: kv.Value.Keys.Count(Counts), F: kv.Key)).Where(x => x.N > 0).OrderBy(x => -x.N).ThenBy(x => x.F, o).Take(25).ToList();
         Sec("Hub code files (top 25 by distinct files using them)",
             Table(["File", "Repo", "Used by files", "LOC"],
                 Rows(hubs, h => [g.GetNode(h.F)!.Str("path"), g.GetNode(h.F)!.Str("repo"), h.N, g.GetNode(h.F)!.Int("loc") ?? 0])));
@@ -135,13 +137,15 @@ public static class Report
         }
 
         // ---- possibly unused DB objects
-        var unused = nodes.Where(n => DbKinds.Contains(n.Kind) && !v.InOf(n.Id).Any(e => e.Relation is not ("defines" or "alters" or "contains")))
+        var unused = nodes.Where(n => DbKinds.Contains(n.Kind)
+                                      && !v.InOf(n.Id).Any(e => e.Relation is not ("defines" or "alters" or "contains") && Counts(e.Source)))
             .Select(n => (Kind: n.Kind[3..], n.Name)).OrderBy(x => x.Kind, o).ThenBy(x => x.Name, o).ToList();
         var ul = Table(["Kind", "Object"], Rows(unused.Take(200), x => [x.Kind, x.Name]));
         if (unused.Count > 200) { ul.Add($"_... and {unused.Count - 200} more_"); ul.Add(""); }
         Sec($"Possibly unused database objects ({unused.Count})", ul,
             "Nothing in the scanned code reads, writes, executes or references these. Treat as candidates only: dynamic SQL, " +
-            "other repositories, reports, jobs and external applications may still use them.");
+            "other repositories, reports, jobs and external applications may still use them." +
+            (nodes.Any(n => n.Bool(Metrics.UncountedKey)) ? " Uncounted files and items (see \"uncounted\" in the config) may touch them." : ""));
 
         // ---- missing procs
         var ex = (unresolved ?? new Dictionary<string, int>()).Where(kv => kv.Key.StartsWith("exec:", StringComparison.Ordinal))

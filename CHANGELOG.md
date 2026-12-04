@@ -22,6 +22,10 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 - 🔎 **`impact --relation R1,R2`** (MCP: `relations`) follows only the given relations, e.g. `writes` for what
   writes a table, or `calls_api` for the screens that call an endpoint.
 - 📝 Vault notes carry the new measures in their frontmatter (for Dataview queries) and a line with the totals.
+- 🙈 **`uncounted`** (config, global or per repo, and `"uncounted": true` on an extractor): files and items that
+  stay in the graph but don't count as using anything, such as patch scripts that copy the database's own scripts.
+  They are left out of importance, dependents, clusters and the report's usage counts ("Most used", "Possibly
+  unused", hubs); `impact` counts them in one line instead of listing them and doesn't follow through them.
 
 ## [0.6.0] - 2026-11-13
 

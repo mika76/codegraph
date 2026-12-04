@@ -186,7 +186,8 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             "installers that ship it ...), grouped by project and file. Use before changing a table, procedure, " +
             "routine, file or project. Follow only some relations for a narrower question, e.g. relations=reads,writes " +
             "(what reads or writes it) or calls_api (the screens that call an endpoint). Without relations, a file, " +
-            "project or DB object also gets its totals over all steps and its importance (0-100).",
+            "project or DB object also gets its totals over all steps and its importance (0-100). Files the config marks " +
+            "uncounted (copies such as patch scripts) are counted at the end, not listed.",
             new JsonObject
             {
                 ["name"] = Str(NameHelp),
@@ -353,7 +354,7 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             "impact" => new JsonObject
             {
                 ["node"] = NodeSchema(), ["depth"] = T("integer"), ["total"] = T("integer"), ["truncated"] = T("boolean"),
-                ["relations"] = ArrOf(T("string")),
+                ["relations"] = ArrOf(T("string")), ["uncounted"] = T("integer"),
                 ["all_steps"] = Obj(new JsonObject
                 {
                     ["dependent_files"] = T("integer"), ["dependent_projects"] = T("integer"), ["importance"] = T("integer"),

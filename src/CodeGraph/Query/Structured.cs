@@ -89,7 +89,7 @@ public static class Structured
         var n = g.GetNode(nid)!;
         var node = NodeJson(g, nid);
         var attrs = new JsonObject();
-        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "routes", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster })
+        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "routes", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster, Metrics.UncountedKey })
             if (CodeGraph.Knowledge.KnowledgeLoader.Truthy(n.Data[k]))
                 attrs[k] = n.Data[k]!.DeepClone();
         bool wantOut = direction is "both" or "out", wantIn = direction is "both" or "in";
@@ -130,7 +130,9 @@ public static class Structured
     public static JsonObject Impact(Graph g, string nid, int depth, IReadOnlySet<string>? only = null)
     {
         var (start, seen) = GraphQuery.Reach(g, nid, depth, only);
-        var affected = seen.Where(kv => !start.Contains(kv.Key) && g.HasNode(kv.Key))
+        var (_, uncounted) = GraphQuery.Split(g, seen.Keys.Where(k => !start.Contains(k)));
+        var skip = uncounted.ToHashSet(StringComparer.Ordinal);
+        var affected = seen.Where(kv => !start.Contains(kv.Key) && g.HasNode(kv.Key) && !skip.Contains(kv.Key))
             .OrderBy(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).ToList();
         var items = new JsonArray();
         foreach (var (id, dist) in affected.Take(MaxItems))
@@ -148,6 +150,8 @@ public static class Structured
             ["affected"] = items,
             ["truncated"] = affected.Count > MaxItems,
         };
+        // reached, but copies the config marks uncounted (patch scripts ...): counted, not listed
+        if (uncounted.Count > 0) res["uncounted"] = uncounted.Count;
         if (only is not null) res["relations"] = Arr(only.Order(StringComparer.Ordinal).Select(r => (JsonNode?)r));
         else if (g.GetNode(nid) is { } n && n.Int(Metrics.DependentFiles) is { } df)
         {

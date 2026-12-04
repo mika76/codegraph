@@ -30,6 +30,33 @@ public class MetricsTests
     }
 
     [Fact]
+    public void Uncounted_files_use_nothing_and_get_no_measures()
+    {
+        var g = SampleGraph.Create();
+        g.GetNode(SampleGraph.FDb)!.Data["uncounted"] = true;   // modDb.bas, say a copy
+        Metrics.Apply(g);
+        // frmMain.Save still writes Orders; modDb.Load (in the uncounted file) no longer counts, nor anything through it
+        Assert.Equal(1, g.GetNode("db:Orders")!.Int(Metrics.DependentFiles));
+        Assert.Equal(0, g.GetNode("db:usp_Save")!.Int(Metrics.DependentFiles));
+        Assert.Equal(0, g.GetNode("db:usp_Save")!.Int(Metrics.Importance));
+        Assert.Null(g.GetNode(SampleGraph.FDb)!.Int(Metrics.DependentFiles));
+        Assert.Null(g.GetNode(SampleGraph.FDb)!.Int(Metrics.Importance));
+        Assert.True(Metrics.IsUncounted(g, g.GetNode(SampleGraph.Load)!));
+        Assert.False(Metrics.IsUncounted(g, g.GetNode(SampleGraph.Save)!));
+        Assert.False(Metrics.IsUncounted(g, g.GetNode("db:usp_Save")!));
+    }
+
+    [Fact]
+    public void Uncounted_files_are_in_no_cluster()
+    {
+        var g = CrossRepoCluster();
+        g.GetNode("file:Api:Ctl/a1.cs")!.Data["uncounted"] = true;
+        Metrics.Apply(g);
+        Assert.Null(g.GetNode("file:Api:Ctl/a1.cs")!.Int(Metrics.Cluster));
+        Assert.Equal(1, g.GetNode("file:Api:Ctl/a2.cs")!.Int(Metrics.Cluster));
+    }
+
+    [Fact]
     public void Dependents_match_impact_without_a_depth_limit_on_random_graphs()
     {
         for (int seed = 1; seed <= 40; seed++)
@@ -38,6 +65,11 @@ public class MetricsTests
             Metrics.Apply(g);
             foreach (var n in g.Nodes.Where(Metrics.IsSubject))
             {
+                if (Metrics.IsUncounted(g, n))
+                {
+                    Assert.Null(n.Int(Metrics.DependentFiles));
+                    continue;
+                }
                 var (files, projects) = Expected(g, n.Id);
                 Assert.True(files == n.Int(Metrics.DependentFiles), $"seed {seed}, {n.Id}: files {files} != {n.Int(Metrics.DependentFiles)}");
                 Assert.True(projects == n.Int(Metrics.DependentProjects),
@@ -209,7 +241,7 @@ public class MetricsTests
             : !x.Kind.StartsWith("db_", StringComparison.Ordinal) && x.Str("file") is { Length: > 0 } f && g.HasNode(f) ? f : null;
         var files = new HashSet<string>();
         var projects = new HashSet<string>();
-        foreach (var a in seen.Keys.Where(k => !start.Contains(k)))
+        foreach (var a in GraphQuery.Split(g, seen.Keys.Where(k => !start.Contains(k))).Counted)
         {
             var an = g.GetNode(a)!;
             if (FileOf(an) is { } f) files.Add(f);
@@ -239,6 +271,7 @@ public class MetricsTests
             var mine = projs.Where(_ => r.Next(3) == 0).ToList();
             g.Node(f, ("kind", "file"), ("name", $"f{i}.cs"), ("repo", "R"),
                 ("projects", new JsonArray(mine.Select(p => (JsonNode?)p).ToArray())));
+            if (r.Next(6) == 0) g.GetNode(f)!.Data["uncounted"] = true;
             foreach (var p in mine) g.AddEdge(p, f, "contains");
             string cls = $"sym:R:f{i}.cs#C{i}";
             g.Node(cls, ("kind", "class"), ("name", $"C{i}"), ("file", f));

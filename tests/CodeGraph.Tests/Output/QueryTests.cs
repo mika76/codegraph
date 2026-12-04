@@ -242,6 +242,37 @@ public class QueryTests
     }
 
     [Fact]
+    public void Impact_counts_uncounted_things_without_listing_or_following_them()
+    {
+        var g = SampleGraph.Create();
+        g.GetNode(SampleGraph.FDb)!.Data["uncounted"] = true;
+        var text = Run(w => GraphQuery.Impact(g, "Orders", w));
+        Assert.Equal(
+            "Impact of changing Orders (db_table) (up to 3 steps): 2 things\n\n" +
+            "(database)\n" +
+            "   db_proc: usp_Save\n" +
+            "Order Entry\n" +
+            "   Sales/frmMain.frm: Save\n" +
+            "plus 1 uncounted: 1 function\n", text);
+        // usp_Save is used only by modDb.Load: frmMain.Save, which calls Load, is not affected through it
+        Assert.Equal("Impact of changing usp_Save (db_proc) (up to 3 steps): 0 things\n\nplus 1 uncounted: 1 function\n",
+            Run(w => GraphQuery.Impact(g, "usp_Save", w)));
+        // asked about directly, an uncounted file still has its own impact
+        Assert.Contains("Sales/frmMain.frm: Save", Run(w => GraphQuery.Impact(g, "Sales/modDb.bas", w)));
+        Assert.Contains("  uncounted: true\n", Run(w => GraphQuery.Show(g, "Sales/modDb.bas", w)));
+
+        var s = Structured.Impact(g, "db:Orders", 3);
+        Assert.Equal(2, (int)s["total"]!);
+        Assert.Equal(1, (int)s["uncounted"]!);
+        Assert.DoesNotContain(s["affected"]!.AsArray(), x => (string)x!["id"]! == SampleGraph.Load);
+        Assert.Null(Structured.Impact(SampleGraph.Create(), "db:Orders", 3)["uncounted"]);
+
+        Assert.Equal("3 uncounted files", GraphQuery.UncountedText(g, [SampleGraph.FDb, SampleGraph.FMain, SampleGraph.FOrphan]));
+        Assert.Equal("1 uncounted file", GraphQuery.UncountedText(g, [SampleGraph.FDb]));
+        Assert.Equal("3 uncounted: 2 files, 1 sub", GraphQuery.UncountedText(g, [SampleGraph.FDb, SampleGraph.Save, SampleGraph.FMain]));
+    }
+
+    [Fact]
     public void Impact_respects_depth_and_includes_contained_symbols()
     {
         var g = SampleGraph.Create();

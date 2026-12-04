@@ -162,6 +162,44 @@ public class ExtractorTests
     }
 
     [Fact]
+    public void Uncounted_patterns_and_extractors_mark_files_and_items()
+    {
+        var patchX = new ExtractorConfig
+        {
+            Name = "patches", Files = ["patches.json"], Uncounted = true,
+            Node = new ExtractorNode { Kind = "patch", Name = "version" },
+            Links = [new ExtractorLink { Relation = "released_in", Value = "version", To = "release", Pattern = @"^(\d\d)(\d\d)(\d\d)$", Replace = "$1.$2.$3" }],
+        };
+        var cfg = new Config
+        {
+            Uncounted = ["Patches"],
+            Repos = [new RepoConfig { Name = "Shop", Path = "C:/r/Shop", Uncounted = ["Old/*.sql"] },
+                     new RepoConfig { Name = "Web", Path = "C:/r/Web" }],
+            Extractors = [patchX],
+        };
+        var patches = ExtractorParser.Parse("patches.json", """{ "version": "240100" }""", patchX);
+        static FileFacts Sql() => new() { Lang = "sql" };
+        FileRecord Rec(string rel, FileFacts f, string repo = "Shop") => new(repo, $"C:/r/{repo}", rel, $"C:/r/{repo}/{rel}", f);
+        var r = Builder.BuildGraph(cfg, [Rec("patches.json", patches), Rec("Patches/p1.sql", Sql()), Rec("Old/x.sql", Sql()),
+            Rec("Old/keep.cs", new FileFacts { Lang = "csharp" }), Rec("Database/t.sql", Sql()), Rec("Patches/w.sql", Sql(), "Web"),
+            Rec("Old/x.sql", Sql(), "Web")]);
+        var g = r.Graph;
+        bool U(string id) => g.GetNode(id)!.Bool("uncounted");
+        Assert.True(U("file:Shop:Patches/p1.sql"));       // global pattern, any repo
+        Assert.True(U("file:Web:Patches/w.sql"));
+        Assert.True(U("file:Shop:Old/x.sql"));            // the repo's own pattern
+        Assert.False(U("file:Web:Old/x.sql"));            // ... only in that repo
+        Assert.False(U("file:Shop:Old/keep.cs"));
+        Assert.False(U("file:Shop:Database/t.sql"));
+        Assert.True(U("item:patch:240100"));              // the extractor's items and the file they come from
+        Assert.True(U("file:Shop:patches.json"));
+        Assert.False(U("rel:24.1.0"));                    // a node a link made is not an item
+        Assert.Equal(5, r.Stats["uncounted"]);
+        Assert.False(Builder.BuildGraph(new Config { Repos = cfg.Repos.Select(x => new RepoConfig { Name = x.Name, Path = x.Path }).ToList() },
+            [Rec("Patches/p1.sql", Sql())]).Stats.ContainsKey("uncounted"));
+    }
+
+    [Fact]
     public void Scanner_reads_extractor_files_regardless_of_parser_and_size()
     {
         string root = Directory.CreateTempSubdirectory().FullName;
