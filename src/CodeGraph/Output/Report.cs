@@ -248,7 +248,7 @@ public static class Report
             if (rows.Count >= 30) continue;
             var key = files.Where(f => f.Int(Metrics.ImportanceRank) is not null).OrderBy(f => f.Int(Metrics.ImportanceRank))
                 .Take(3).Select(f => f.Name);
-            rows.Add([c.Key, files.Count, repos,
+            rows.Add([c.Key, files.Select(f => f.Str(Metrics.ClusterName)).FirstOrDefault(s => s is not null), files.Count, repos,
                 string.Join(", ", folders.Take(4).Select(x => $"{x.Name} ({x.Count})")) + (folders.Count > 4 ? $" +{folders.Count - 4}" : ""),
                 string.Join(", ", key)]);
         }
@@ -256,7 +256,7 @@ public static class Report
         {
             $"{clusters.Count} clusters of {Metrics.MinCluster}+ files ({Fmt(clusters.Sum(c => c.Count()))} files); {mixed} of them cross folders.", "",
         };
-        res.AddRange(Table(["Cluster", "Files", "Repos", "Folders (files)", "Key files"], rows));
+        res.AddRange(Table(["Cluster", "Name", "Files", "Repos", "Folders (files)", "Key files"], rows));
         if (mixed > rows.Count) { res.Add($"_... and {mixed - rows.Count} more_"); res.Add(""); }
         return res;
     }

@@ -224,7 +224,7 @@ public static class GraphQuery
         if (nid is null) return;
         var n = g.GetNode(nid)!;
         w.WriteLine(Label(g, nid) + (ids ? $"  {{{nid}}}" : ""));
-        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster, Metrics.UncountedKey })
+        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster, Metrics.ClusterName, Metrics.UncountedKey })
         {
             var val = n.Data[k];
             if (!CodeGraph.Knowledge.KnowledgeLoader.Truthy(val)) continue;

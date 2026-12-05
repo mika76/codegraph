@@ -180,7 +180,8 @@ public sealed class ObsidianTests : IDisposable
         notes = Obsidian.Render(c, Cfg());
         var a1 = notes.Single(kv => kv.Key.EndsWith("/a1.cs.md", StringComparison.Ordinal)).Value;
         Assert.Contains("cluster: 1", a1);
-        Assert.Contains("## Same cluster\n\nCluster 1: files that use each other more than they use the rest (most important first).\n\n- [[", a1);
+        Assert.Contains("cluster_name: \"Api/Ctl + Web/src (a1.cs)\"", a1);
+        Assert.Contains("## Same cluster\n\nCluster 1 - Api/Ctl + Web/src (a1.cs): files that use each other more than they use the rest (most important first).\n\n- [[", a1);
         Assert.Contains("|w2.ts]]", a1);
         Assert.DoesNotContain("|a1.cs]]", a1[a1.IndexOf("## Same cluster", StringComparison.Ordinal)..]);   // not itself
         Assert.DoesNotContain("## Same cluster", notes.Single(kv => kv.Key.EndsWith("/x1.ts.md", StringComparison.Ordinal)).Value);

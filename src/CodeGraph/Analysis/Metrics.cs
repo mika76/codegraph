@@ -14,7 +14,8 @@ namespace CodeGraph.Analysis;
 /// <item><c>importance</c>: PageRank over the dependency edges (a thing is important when important things use it),
 /// summed over the node and everything it contains, as a percentile 0-100 within files, projects or DB objects.</item>
 /// <item><c>cluster</c> (files): communities of files that use each other more than chance (Louvain modularity on the
-/// file-level code dependencies), numbered by size; clusters smaller than <see cref="MinCluster"/> get none.</item>
+/// file-level code dependencies), numbered by size, and <c>cluster_name</c> (main folders + most important file); clusters smaller than
+/// <see cref="MinCluster"/> get none.</item>
 /// </list>
 /// Everything is deterministic (fixed node order, ties broken by order).
 /// </summary>
@@ -25,9 +26,10 @@ public static class Metrics
     public const string Importance = "importance";
     public const string ImportanceRank = "importance_rank";
     public const string Cluster = "cluster";
+    public const string ClusterName = "cluster_name";
 
     /// <summary>Every attribute the measures write.</summary>
-    public static readonly string[] Attributes = [DependentFiles, DependentProjects, Importance, ImportanceRank, Cluster];
+    public static readonly string[] Attributes = [DependentFiles, DependentProjects, Importance, ImportanceRank, Cluster, ClusterName];
 
     /// <summary>Clusters with fewer files than this are not numbered.</summary>
     public const int MinCluster = 3;
@@ -472,8 +474,35 @@ public static class Metrics
             .Select(gr => gr.Select(x => x.i).ToList()).Where(l => l.Count >= MinCluster)
             .OrderByDescending(l => l.Count).ThenBy(l => l[0]).ToList();
         for (int k = 0; k < groups.Count; k++)
-            foreach (int i in groups[k])
-                g.GetNode(files[i])!.Data[Cluster] = k + 1;
+        {
+            var members = groups[k].Select(i => g.GetNode(files[i])!).ToList();
+            string name = ClusterNameOf(members);
+            foreach (var n in members)
+            {
+                n.Data[Cluster] = k + 1;
+                n.Data[ClusterName] = name;
+            }
+        }
+    }
+
+    /// <summary>A cluster's folders holding at least this share of its files are named (at most three).</summary>
+    private const double NamedFolderShare = 0.2;
+
+    /// <summary>
+    /// A cluster's name from its structure: its main folders (repo/top folder, biggest first: those holding at least
+    /// a fifth of its files, at most three, always the biggest) and its most important file, e.g.
+    /// "Web/src + Lib/core + 2 more folders (api.ts)".
+    /// </summary>
+    internal static string ClusterNameOf(IReadOnlyList<Node> files)
+    {
+        static string Folder(Node f) =>
+            f.Str("area") is { Length: > 0 } a && a != "(root)" ? $"{f.Str("repo")}/{a}" : f.Str("repo") ?? "?";
+        var folders = files.GroupBy(Folder).Select(gr => (Name: gr.Key, Count: gr.Count()))
+            .OrderByDescending(x => x.Count).ThenBy(x => x.Name, StringComparer.Ordinal).ToList();
+        var named = folders.Take(3).Where((x, i) => i == 0 || x.Count >= NamedFolderShare * files.Count).Select(x => x.Name).ToList();
+        int more = folders.Count - named.Count;
+        var key = files.OrderBy(f => f.Int(ImportanceRank) ?? int.MaxValue).ThenBy(f => f.Id, StringComparer.Ordinal).First();
+        return string.Join(" + ", named) + (more > 0 ? $" + {more} more folder{(more == 1 ? "" : "s")}" : "") + $" ({key.Name})";
     }
 
     /// <summary>

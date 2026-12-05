@@ -73,7 +73,7 @@ Config: `codegraph.json` (JSON with comments: repos, ignores, vault, `releases.j
   DB nodes: `dependent_files`/`dependent_projects` (transitive dependents with `impact`'s rules and no depth limit:
   SCC condensation of `GraphQuery.ReverseDeps` + bit sets; tests check it against `Reach` on random graphs),
   `importance`/`importance_rank` (PageRank over `DepRels` minus `ships`, excess over the teleport floor summed over
-  contained nodes), `cluster` on files (Louvain, resolution 2, on file-level code links). Report sections, vault
+  contained nodes), `cluster` + `cluster_name` (main folders + most important file) on files (Louvain, resolution 2, on file-level code links). Report sections, vault
   frontmatter/"Same cluster", `show` and `impact` read these attributes. `impact --relation` filters `ReverseDeps`.
   `uncounted` (config patterns, per repo too, and extractors with `uncounted: true`) marks files/items in
   `Builder.Uncounted()`; `Metrics.IsUncounted` (the node or its file) keeps them out of the measures, the report's

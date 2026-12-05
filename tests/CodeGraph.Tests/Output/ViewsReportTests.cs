@@ -79,7 +79,7 @@ public class ViewsReportTests
         CodeGraph.Analysis.Metrics.Apply(c);
         md = Report.BuildReport(c, empty, empty, [], []);
         Assert.Contains("5 clusters of 3+ files (21 files); 1 of them cross folders.", md);
-        Assert.Contains("| 1 | 5 | 2 | Api/Ctl (3), Web/src (2) | a1.cs, a2.cs, a3.cs |", md);
+        Assert.Contains("| 1 | Api/Ctl + Web/src (a1.cs) | 5 | 2 | Api/Ctl (3), Web/src (2) | a1.cs, a2.cs, a3.cs |", md);
     }
 
     [Fact]

@@ -47,6 +47,35 @@ public class MetricsTests
     }
 
     [Fact]
+    public void Clusters_are_named_after_their_main_folders_and_most_important_file()
+    {
+        var g = CrossRepoCluster();
+        Metrics.Apply(g);
+        Assert.Equal("Api/Ctl + Web/src (a1.cs)", g.GetNode("file:Api:Ctl/a2.cs")!.Str(Metrics.ClusterName));
+        Assert.Equal("Lib/m0 (g0_0.cs)", g.GetNode("file:Lib:m0/g0_3.cs")!.Str(Metrics.ClusterName));
+        Assert.Null(g.GetNode("file:Web:src/x1.ts")!.Str(Metrics.ClusterName));   // in no cluster
+
+        // folders with a fifth of the files or more are named (at most three), the rest counted; a root file is its repo
+        var files = new List<Node>();
+        void F(string repo, string area, int n)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var f = new Node(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["id"] = $"file:{repo}:{area}/f{files.Count}", ["kind"] = "file", ["name"] = $"f{files.Count}.cs", ["repo"] = repo, ["area"] = area,
+                    ["importance_rank"] = 100 - files.Count,
+                });
+                files.Add(f);
+            }
+        }
+        F("A", "x", 5); F("B", "y", 2); F("C", "(root)", 1); F("D", "z", 1); F("A", "(root)", 1);
+        Assert.Equal("A/x + B/y + 3 more folders (f9.cs)", Metrics.ClusterNameOf(files));
+        Assert.Equal("C (f0.cs)", Metrics.ClusterNameOf([new Node(new System.Text.Json.Nodes.JsonObject
+            { ["id"] = "file:C:a", ["kind"] = "file", ["name"] = "f0.cs", ["repo"] = "C", ["area"] = "(root)" })]));
+    }
+
+    [Fact]
     public void Uncounted_files_are_in_no_cluster()
     {
         var g = CrossRepoCluster();

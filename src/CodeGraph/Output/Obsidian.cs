@@ -192,7 +192,7 @@ public static partial class Obsidian
             var res = others.Take(20).Select(f => $"- {Link(f)}").ToList();
             if (others.Count > 20) res.Add($"- ... and {others.Count - 20} more");
             if (res.Count > 0)
-                res.Insert(0, $"Cluster {c}: files that use each other more than they use the rest (most important first).\n");
+                res.Insert(0, $"Cluster {c}{(n.Str(Metrics.ClusterName) is { } name ? $" - {name}" : "")}: files that use each other more than they use the rest (most important first).\n");
             return res;
         }
 

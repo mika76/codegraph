@@ -39,7 +39,7 @@ StaffApp
   it uses and what uses it. Obsidian's graph view and backlinks make the structure explorable.
 - **See what carries the load.** Every file, project, table and procedure gets an importance score (PageRank over
   the dependency links) and a count of everything that depends on it over every step. Files are grouped into
-  clusters that use each other, and the report points out clusters that cut across folders or repositories.
+  clusters that use each other, named after their main folders and most important file, and the report points out clusters that cut across folders or repositories.
 - **Find dead weight.** The report lists tables and procedures nothing seems to use, source files that are in no
   project, project files that reference missing files, and procedures called from code that don't exist.
 - **Track releases.** Record which module versions shipped in which release (or let release branch names do it),

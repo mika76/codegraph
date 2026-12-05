@@ -9,6 +9,11 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 
 ## [Unreleased]
 
+### ✨ Added
+- 🏷️ Clusters have names, built from their structure: their main folders and their most important file, e.g.
+  "Web/src + Lib/core + 2 more folders (api.ts)". Files carry them as `cluster_name`; the report's cluster table, the
+  "Same cluster" section of file notes, the vault frontmatter and `show` include them.
+
 ## [0.7.0] - 2026-12-05
 
 📊 The graph now measures itself: what carries the load, how far a change reaches, and which files belong

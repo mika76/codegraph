@@ -89,7 +89,7 @@ public static class Structured
         var n = g.GetNode(nid)!;
         var node = NodeJson(g, nid);
         var attrs = new JsonObject();
-        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "routes", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster, Metrics.UncountedKey })
+        foreach (var k in new[] { "version", "output", "ptype", "loc", "lines", "signature", "definition", "columns", "projects", "route_name", "meta", "routes", "database", Metrics.Importance, Metrics.ImportanceRank, Metrics.DependentFiles, Metrics.DependentProjects, Metrics.Cluster, Metrics.ClusterName, Metrics.UncountedKey })
             if (CodeGraph.Knowledge.KnowledgeLoader.Truthy(n.Data[k]))
                 attrs[k] = n.Data[k]!.DeepClone();
         bool wantOut = direction is "both" or "out", wantIn = direction is "both" or "in";
