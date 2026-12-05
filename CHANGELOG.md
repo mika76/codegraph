@@ -9,6 +9,8 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-05
+
 ### ✨ Added
 - 🏷️ Clusters have names, built from their structure: their main folders and their most important file, e.g.
   "Web/src + Lib/core + 2 more folders (api.ts)". Files carry them as `cluster_name`; the report's cluster table, the
@@ -333,7 +335,8 @@ and knowledge that agents record and review.
 - 📦 **Native executables** for Windows, Linux and macOS (x64 and ARM64) on every release; CI runs the tests on all
   three systems.
 
-[Unreleased]: https://github.com/mika76/codegraph/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/mika76/codegraph/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/mika76/codegraph/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mika76/codegraph/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mika76/codegraph/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mika76/codegraph/compare/v0.4.0...v0.5.0
