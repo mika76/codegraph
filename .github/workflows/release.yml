@@ -24,8 +24,8 @@ jobs:
           - { rid: osx-x64,     os: macos-latest }   # cross-compiled on Apple silicon
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 
@@ -60,7 +60,7 @@ jobs:
           name="codegraph-$VERSION-${{ matrix.rid }}"
           if [[ "${{ matrix.rid }}" == win-* ]]; then 7z a "$name.zip" codegraph > /dev/null; else tar -czf "$name.tar.gz" codegraph; fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: codegraph-${{ matrix.rid }}
           path: out/codegraph-*
@@ -70,8 +70,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
