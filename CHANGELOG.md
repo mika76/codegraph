@@ -9,6 +9,13 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-05
+
+📊 The graph now measures itself: what carries the load, how far a change reaches, and which files belong
+together. Plus `impact` filtered by relation, and a way to keep copies such as patch scripts from counting as users.
+No parser changes: the first build after upgrading uses the cache. `graph.json` gains new node attributes
+(`importance`, `importance_rank`, `dependent_files`, `dependent_projects`, `cluster`, `uncounted`).
+
 ### ✨ Added
 - ⭐ **Importance**: files, projects and database objects get an importance score (PageRank over the dependency
   links, so a thing counts more when important things use it), stored as `importance` (percentile 0-100) and
@@ -321,7 +328,8 @@ and knowledge that agents record and review.
 - 📦 **Native executables** for Windows, Linux and macOS (x64 and ARM64) on every release; CI runs the tests on all
   three systems.
 
-[Unreleased]: https://github.com/mika76/codegraph/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/mika76/codegraph/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/mika76/codegraph/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mika76/codegraph/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mika76/codegraph/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mika76/codegraph/compare/v0.3.0...v0.4.0
