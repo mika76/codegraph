@@ -22,6 +22,11 @@ public static class Cli
                                                          add a release with current project versions to releases.json
                 codegraph init                           write example codegraph.json, releases.json, knowledge.json here
 
+        search, show, impact, path and db-usage also take:
+                 --json                the answer as JSON (what the MCP tools return), for scripts
+                 --out <file>          write the answer to a file, in full (no default --limit, no list caps),
+                                       and print only its first line and where it went
+
         Options: -c, --config <file>   config file (default: codegraph.json in the current folder)
                  --version             print the version
         """;
@@ -65,8 +70,9 @@ public static class Cli
             case "search":
             {
                 string? kind = TakeOption(args, "--kind"), repo = TakeOption(args, "--repo");
-                int limit = Number(TakeOption(args, "--limit"), "--limit", 25, 1);
-                return Commands.Search(cfg, Single(args, "search text", cmd), kind, repo, limit);
+                var output = Output(args);
+                int limit = Number(TakeOption(args, "--limit"), "--limit", output.File is null ? 25 : int.MaxValue, 1);
+                return Commands.Search(cfg, Single(args, "search text", cmd), kind, repo, limit, output);
             }
             case "show":
             {
@@ -74,27 +80,31 @@ public static class Cli
                 string direction = (TakeOption(args, "--direction") ?? "both").ToLowerInvariant();
                 if (direction is not ("in" or "out" or "both"))
                     throw new CodeGraphException($"--direction must be in, out or both, not '{direction}'.");
-                int limit = Number(TakeOption(args, "--limit"), "--limit", 40, 1);
+                var output = Output(args);
+                int limit = Number(TakeOption(args, "--limit"), "--limit", output.File is null ? 40 : int.MaxValue, 1);
                 bool ids = TakeFlag(args, "--ids");
-                return Commands.Show(cfg, Single(args, "name", cmd), relation, direction, limit, ids);
+                return Commands.Show(cfg, Single(args, "name", cmd), relation, direction, limit, ids, output);
             }
             case "impact":
             {
                 int depth = Number(TakeOption(args, "--depth"), "--depth", 3, 1);
+                var output = Output(args);
                 bool ids = TakeFlag(args, "--ids");
                 string? relations = TakeOption(args, "--relation");
-                return Commands.Impact(cfg, Single(args, "name", cmd), depth, ids, relations);
+                return Commands.Impact(cfg, Single(args, "name", cmd), depth, ids, relations, output);
             }
             case "path":
                 int maxLen = Number(TakeOption(args, "--max-len"), "--max-len", 8, 1);
+                var pathOutput = Output(args);
                 RejectOptions(args, cmd);
                 if (args.Count != 2) throw new CodeGraphException("Usage: codegraph path <a> <b> [--max-len N]");
-                return Commands.Path(cfg, args[0], args[1], maxLen);
+                return Commands.Path(cfg, args[0], args[1], maxLen, pathOutput);
             case "db-usage":
             {
                 int depth = Number(TakeOption(args, "--depth"), "--depth", 4, 0);
+                var output = Output(args);
                 bool ids = TakeFlag(args, "--ids");
-                return Commands.DbUsage(cfg, Single(args, "name", cmd), depth, ids);
+                return Commands.DbUsage(cfg, Single(args, "name", cmd), depth, ids, output);
             }
             case "mcp":
                 ExpectNoMore(args);
@@ -134,6 +144,9 @@ public static class Cli
     }
 
     private static bool TakeFlag(List<string> args, string name) => args.Remove(name);
+
+    /// <summary>The output options every query command takes: --json and --out <file>.</summary>
+    private static QueryOutput Output(List<string> args) => new(TakeFlag(args, "--json"), TakeOption(args, "--out"));
 
     /// <summary>A whole-number option value of at least <paramref name="min"/>, or the default when not given.</summary>
     private static int Number(string? value, string option, int fallback, int min)

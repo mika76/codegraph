@@ -8,7 +8,8 @@ Machine- and company-specific context is in `CLAUDE.local.md` (git-ignored) when
 
 Build the exe with `.\publish.ps1` (-> `publish\codegraph.exe`; the native link step needs the VS C++ workload and
 the script puts `vswhere.exe` on PATH). Run: `.\publish\codegraph.exe build [--full] [--no-vault] | search <text> | show <name> [--relation R] [--direction in|out|both] [--ids] |
-impact <name> [--depth N] [--relation R1,R2] | path <a> <b> | db-usage <name> | mcp | release-snapshot <ver> | init`. Without the native toolchain:
+impact <name> [--depth N] [--relation R1,R2] | path <a> <b> | db-usage <name> | mcp | release-snapshot <ver> | init`
+(the query commands also take `--json` and `--out <file>`: `QueryOutput`, delivered by `Commands.Deliver`). Without the native toolchain:
 `dotnet run --project src\CodeGraph -c Release -- <command>`.
 Config: `codegraph.json` (JSON with comments: repos, ignores, vault, `releases.json`, `knowledge.json`,
 `proc_prefixes`). These three files are the user's own and git-ignored; `codegraph init` writes the examples from

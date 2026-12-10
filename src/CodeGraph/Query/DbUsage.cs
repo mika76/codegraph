@@ -164,10 +164,10 @@ public static class DbUsage
 
     // ---- output ----
 
-    public static JsonObject ToJson(Graph g, Result res)
+    public static JsonObject ToJson(Graph g, Result res, int max = Structured.MaxItems)
     {
         var users = new JsonArray();
-        foreach (var u in res.Users.Take(Structured.MaxItems))
+        foreach (var u in res.Users.Take(max))
         {
             var o = new JsonObject { ["id"] = u.Id, ["node"] = Structured.NodeJson(g, u.Id), ["confidence"] = u.Confidence, ["layer"] = u.Layer };
             if (u.Edge is { } e)
@@ -190,7 +190,7 @@ public static class DbUsage
             users.Add((JsonNode?)o);
         }
         var entries = new JsonArray();
-        foreach (var ep in res.Entries.Take(Structured.MaxItems))
+        foreach (var ep in res.Entries.Take(max))
         {
             var o = new JsonObject
             {
@@ -220,11 +220,11 @@ public static class DbUsage
             ["entry_points"] = entries,
             ["entry_points_by_project"] = Structured.Arr(ByProject(g, res.Entries).Select(p =>
                 (JsonNode?)new JsonObject { ["project"] = p.Project, ["count"] = p.Entries.Count })),
-            ["truncated"] = res.Users.Count > Structured.MaxItems || res.Entries.Count > Structured.MaxItems,
+            ["truncated"] = res.Users.Count > max || res.Entries.Count > max,
         };
     }
 
-    public static void Write(Graph g, Result res, TextWriter w, bool ids = false)
+    public static void Write(Graph g, Result res, TextWriter w, bool ids = false, int max = MaxListed)
     {
         string Id(string id) => ids ? $"  {{{id}}}" : "";
         string Mode(User u) => u.Edge is { } e ? Structured.Mode(e.Relation) ?? e.Relation : u.Ref?.Mode ?? "uses";
@@ -252,14 +252,14 @@ public static class DbUsage
         {
             w.WriteLine($"\nPossible users ({poss.Count}, not linked - check the source):");
             if (poss.Count == 0) w.WriteLine("  (none)");
-            foreach (var u in poss.Take(200))
+            foreach (var u in poss.Take(max))
             {
                 var r = u.Ref!;
                 string where = $"{g.GetNode(r.FileId)?.Str("path")}:{r.Line}";
                 string inside = u.Id != r.FileId ? $"  in {g.GetNode(u.Id)?.Str("qual") ?? g.GetNode(u.Id)?.Name}" : "";
                 w.WriteLine($"    {where}  \"{r.Name}\"  {u.Reason}{inside}{Id(u.Id)}");
             }
-            if (poss.Count > 200) w.WriteLine($"    ... {poss.Count - 200} more");
+            if (poss.Count > max) w.WriteLine($"    ... {poss.Count - max} more");
         }
         w.Write($"\nEntry points (screens, routes and API endpoints within {res.Depth} step{(res.Depth == 1 ? "" : "s")}): {res.Entries.Count}");
         if (res.Entries.Count > FoldEntries)
@@ -275,15 +275,18 @@ public static class DbUsage
             return;
         }
         w.WriteLine();
-        foreach (var ep in res.Entries.Take(200))
+        foreach (var ep in res.Entries.Take(max))
         {
             string routes = g.GetNode(ep.Id)?.Data["routes"] is JsonArray rs ? "  " + string.Join(", ", rs.Select(x => x?.ToString())) : "";
             string through = string.Join(", ", ep.Through.Take(3).Select(x => g.GetNode(x)?.Name ?? x)) + (ep.Through.Count > 3 ? $" (+{ep.Through.Count - 3})" : "");
             w.WriteLine($"    {ep.Kind,-9} {GraphQuery.Label(g, ep.Id)}{routes}  ({ep.Distance} step{(ep.Distance == 1 ? "" : "s")} from {through})" +
                         $"{(ep.Confidence == "possible" ? "  [possible]" : "")}{Id(ep.Id)}");
         }
-        if (res.Entries.Count > 200) w.WriteLine($"    ... {res.Entries.Count - 200} more");
+        if (res.Entries.Count > max) w.WriteLine($"    ... {res.Entries.Count - max} more");
     }
+
+    /// <summary>Most possible users and entry points the text answer lists unless told otherwise.</summary>
+    public const int MaxListed = 200;
 
     /// <summary>More entry points than this are folded per project in the text answer.</summary>
     public const int FoldEntries = 20;

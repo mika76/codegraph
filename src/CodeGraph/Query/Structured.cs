@@ -127,7 +127,7 @@ public static class Structured
     /// distance and the projects its file is built into. <paramref name="only"/> follows just those relations;
     /// without it, a file, project or DB object also carries its totals over all steps (from the build).
     /// </summary>
-    public static JsonObject Impact(Graph g, string nid, int depth, IReadOnlySet<string>? only = null)
+    public static JsonObject Impact(Graph g, string nid, int depth, IReadOnlySet<string>? only = null, int max = MaxItems)
     {
         var (start, seen) = GraphQuery.Reach(g, nid, depth, only);
         var (_, uncounted) = GraphQuery.Split(g, seen.Keys.Where(k => !start.Contains(k)));
@@ -135,7 +135,7 @@ public static class Structured
         var affected = seen.Where(kv => !start.Contains(kv.Key) && g.HasNode(kv.Key) && !skip.Contains(kv.Key))
             .OrderBy(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).ToList();
         var items = new JsonArray();
-        foreach (var (id, dist) in affected.Take(MaxItems))
+        foreach (var (id, dist) in affected.Take(max))
         {
             var o = NodeJson(g, id);
             o["distance"] = dist;
@@ -148,7 +148,7 @@ public static class Structured
             ["depth"] = depth,
             ["total"] = affected.Count,
             ["affected"] = items,
-            ["truncated"] = affected.Count > MaxItems,
+            ["truncated"] = affected.Count > max,
         };
         // reached, but copies the config marks uncounted (patch scripts ...): counted, not listed
         if (uncounted.Count > 0) res["uncounted"] = uncounted.Count;

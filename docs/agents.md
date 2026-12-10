@@ -25,6 +25,11 @@ numbers to check. The agent then reads only the few files that matter.
    procedure, view, API route or installer. The name must match exactly (id, name, qualified name or path, any
    case), or use `*` as a wildcard. If it matches several things (many apps have a `frmMain`) or nothing, the tool
    answers nothing and lists the candidates with their ids - repeat the command with the right one.
+
+   For many questions at once, script it: every query command takes `--json` (the same object the MCP tool
+   returns; exit code 1 with `error` and `candidates` when the name picks no node) and `--out <file>` (the whole
+   answer in a file, without the default limits, to search instead of reading it all), e.g.
+   `foreach ($p in $procs) { codegraph impact $p --json --out "impact\$p.json" }`.
 2. **Verify in the source.** Every result has `path:line`. Open the important ones before answering or editing:
    the parsers are pattern-based, so a link can occasionally be wrong, and some links are missing (see below).
 3. **Mention the blind spots** when they matter: calls through untyped variables (VB6 `Object`/`Variant`, late

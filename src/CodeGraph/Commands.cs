@@ -10,6 +10,12 @@ using CodeGraph.Scan;
 
 namespace CodeGraph;
 
+/// <summary>
+/// How a query command answers: as text or as JSON (the MCP tools' structured result), on the console or - in full,
+/// without the console's limits - in a file.
+/// </summary>
+public sealed record QueryOutput(bool Json = false, string? File = null);
+
 /// <summary>The work behind each CLI command.</summary>
 public static class Commands
 {
@@ -69,45 +75,120 @@ public static class Commands
         return Graph.Load(p);
     }
 
-    public static int Search(Config cfg, string query, string? kind, string? repo, int limit)
-    {
-        GraphQuery.WriteSearch(LoadGraph(cfg), query, Console.Out, kind, repo, limit);
-        return 0;
-    }
-
-    public static int Show(Config cfg, string name, string? relation = null, string direction = "both", int limit = 40, bool ids = false)
-    {
-        GraphQuery.Show(LoadGraph(cfg), name, Console.Out, limit, relation, direction, ids);
-        return 0;
-    }
-
-    public static int Impact(Config cfg, string name, int depth, bool ids = false, string? relations = null)
+    public static int Search(Config cfg, string query, string? kind, string? repo, int limit, QueryOutput? output = null)
     {
         var g = LoadGraph(cfg);
-        GraphQuery.Impact(g, name, Console.Out, depth, ids, GraphQuery.Relations(g, relations));
-        return 0;
+        var text = new StringWriter { NewLine = "\n" };
+        var hits = GraphQuery.WriteSearch(g, query, text, kind, repo, limit);
+        return Deliver(output, w => w.Write(text.ToString()), () => Structured.Search(g, query, hits, limit));
     }
 
-    public static int Path(Config cfg, string a, string b, int maxLen)
-    {
-        GraphQuery.Path(LoadGraph(cfg), a, b, Console.Out, maxLen);
-        return 0;
-    }
-
-    public static int DbUsage(Config cfg, string name, int depth, bool ids = false)
+    public static int Show(Config cfg, string name, string? relation = null, string direction = "both", int limit = 40, bool ids = false,
+        QueryOutput? output = null)
     {
         var g = LoadGraph(cfg);
-        var m = GraphQuery.Resolve(g, name);
-        if (GraphQuery.Problem(g, name, m) is { } problem)
-        {
-            Console.Write(problem);
-            return 1;
-        }
-        if (!Query.DbUsage.IsDbNode(g.GetNode(m.Id!)!))
-            throw new CodeGraphException($"{GraphQuery.Label(g, m.Id!)} is not a database object or column. Use impact for other things.");
+        if (Pick(g, name, output) is not { } id) return 1;
+        return Deliver(output, w => GraphQuery.Show(g, id, w, limit, relation, direction, ids),
+            () => Structured.Show(g, id, limit, relation, direction));
+    }
+
+    public static int Impact(Config cfg, string name, int depth, bool ids = false, string? relations = null, QueryOutput? output = null)
+    {
+        var g = LoadGraph(cfg);
+        var only = GraphQuery.Relations(g, relations);
+        if (Pick(g, name, output) is not { } id) return 1;
+        return Deliver(output, w => GraphQuery.Impact(g, id, w, depth, ids, only),
+            () => Structured.Impact(g, id, depth, only, MaxItems(output)));
+    }
+
+    public static int Path(Config cfg, string a, string b, int maxLen, QueryOutput? output = null)
+    {
+        var g = LoadGraph(cfg);
+        if (Pick(g, a, output) is not { } s || Pick(g, b, output) is not { } t) return 1;
+        return Deliver(output, w => GraphQuery.Path(g, s, t, w, maxLen), () => Structured.Path(g, s, t, maxLen));
+    }
+
+    public static int DbUsage(Config cfg, string name, int depth, bool ids = false, QueryOutput? output = null)
+    {
+        var g = LoadGraph(cfg);
+        if (Pick(g, name, output) is not { } id) return 1;
+        if (!Query.DbUsage.IsDbNode(g.GetNode(id)!))
+            throw new CodeGraphException($"{GraphQuery.Label(g, id)} is not a database object or column. Use impact for other things.");
         var refs = RefIndex.Load(g, System.IO.Path.Combine(cfg.Output, Scanner.CacheFileName));
-        Query.DbUsage.Write(g, Query.DbUsage.Find(g, m.Id!, depth, refs), Console.Out, ids);
+        var res = Query.DbUsage.Find(g, id, depth, refs);
+        int max = MaxItems(output);
+        return Deliver(output, w => Query.DbUsage.Write(g, res, w, ids, output?.File is null ? Query.DbUsage.MaxListed : max),
+            () => Query.DbUsage.ToJson(g, res, max));
+    }
+
+    /// <summary>Most items in one JSON list: everything when the answer goes to a file, the usual cap on the console.</summary>
+    private static int MaxItems(QueryOutput? output) => output?.File is null ? Structured.MaxItems : int.MaxValue;
+
+    /// <summary>
+    /// The node a name means. Otherwise null, after printing why (unknown, or several matches) with the candidates -
+    /// as JSON (<c>error</c>, <c>candidates</c>) when JSON was asked for. Always on the console, never in the file.
+    /// </summary>
+    private static string? Pick(Graph g, string name, QueryOutput? output)
+    {
+        var m = GraphQuery.Resolve(g, name);
+        if (m.Id is not null) return m.Id;
+        string problem = GraphQuery.Problem(g, name, m)!;
+        if (output is { Json: true })
+            Console.Out.WriteLine(Json(new JsonObject
+            {
+                ["error"] = problem.TrimEnd(),
+                ["candidates"] = Structured.Arr((m.Matches.Count > 0 ? m.Matches : m.Near).Take(25)
+                    .Select(c => (JsonNode?)Structured.NodeJson(g, c))),
+            }));
+        else
+            Console.Out.Write(problem);
+        return null;
+    }
+
+    /// <summary>Prints the answer (text or JSON), or writes it to the file and prints where it went.</summary>
+    private static int Deliver(QueryOutput? output, Action<TextWriter> text, Func<JsonObject> json)
+    {
+        output ??= new QueryOutput();
+        string content;
+        if (output.Json)
+            content = Json(json()) + "\n";
+        else
+        {
+            var w = new StringWriter { NewLine = "\n" };
+            text(w);
+            content = w.ToString();
+        }
+        if (output.File is null)
+        {
+            Console.Out.Write(content);
+            return 0;
+        }
+        string path = System.IO.Path.GetFullPath(output.File);
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content, new System.Text.UTF8Encoding(false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            throw new CodeGraphException($"Could not write {path}: {ex.Message}");
+        }
+        // the headline of a text answer says how much there is, so the file need not be opened to know
+        string? headline = output.Json ? null : content.Split('\n').FirstOrDefault(l => l.Trim().Length > 0);
+        if (headline is not null) Console.Out.WriteLine(headline.TrimEnd());
+        int lines = content.Count(c => c == '\n');
+        Console.Out.WriteLine($"Wrote {lines} line{(lines == 1 ? "" : "s")} to {path}");
         return 0;
+    }
+
+    /// <summary>Indented JSON, one field per line (so a file of it can be searched by line), non-ASCII left readable.</summary>
+    private static string Json(JsonObject o)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new System.Text.Json.Utf8JsonWriter(ms, new System.Text.Json.JsonWriterOptions
+               { Indented = true, NewLine = "\n", Encoder = JsonOpts.Relaxed }))
+            o.WriteTo(w);
+        return System.Text.Encoding.UTF8.GetString(ms.ToArray());
     }
 
     /// <summary>Serve the graph over MCP on stdin/stdout until the client closes stdin.</summary>

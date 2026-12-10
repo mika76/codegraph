@@ -9,6 +9,16 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 
 ## [Unreleased]
 
+### ✨ Added
+- 🧾 `--json` on `search`, `show`, `impact`, `path` and `db-usage`: the answer as one JSON object, the same one the
+  MCP tools return (indented, a field per line), so scripts can ask many questions in one go.
+- 💾 `--out <file>` on the same commands: writes the whole answer to a file - no default `--limit`, no caps on the
+  JSON lists - and prints only its first line and where it went. Big answers can be searched instead of read.
+
+### 🔄 Changed
+- 🚦 `show`, `impact` and `path` end with exit code 1 when a name matches nothing or several things (as `db-usage`
+  already did); with `--json` the candidates come as an object with `error` and `candidates`.
+
 ## [0.7.1] - 2026-12-05
 
 ### ✨ Added

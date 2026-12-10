@@ -114,7 +114,13 @@ What's coming next: [roadmap](docs/ROADMAP.md).
    .\publish\codegraph.exe show Orders --relation writes --direction in --ids   # only who writes it, with ids
    .\publish\codegraph.exe impact Orders            # everything that depends on it, grouped by app
    .\publish\codegraph.exe path frmMain Orders      # how two things are connected
+   .\publish\codegraph.exe impact Orders --json     # any of these as JSON, for scripts
+   .\publish\codegraph.exe impact Orders --out impact.txt   # or in full to a file (add --json for JSON)
    ```
+
+   `--json` prints what the MCP tools return (one object, a field per line). `--out <file>` writes the whole answer
+   to the file - no default `--limit`, no list caps - and prints only its first line and where it went. A name that
+   picks no node ends with exit code 1 (and, with `--json`, an object with `error` and `candidates`).
 
    A name must match exactly (id, name, qualified name or path, any case); use `*` as a wildcard (`"Order*"`,
    `"*Repository.GetById"`). When it matches several things (there are often many `frmMain`) or nothing, the tool
