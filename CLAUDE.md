@@ -105,6 +105,8 @@ executes, prepares (VB6 setup of a module-level ADODB.Command, kind `command`; i
 - After changing anything: `dotnet test CodeGraph.slnx`, then `.\publish.ps1; .\publish\codegraph.exe build` and check
   `GRAPH_REPORT.md` (resolved %, unmatched API calls, orphan files, missing project members, parse errors) and
   spot-check a few notes / `show` results against the source.
+- A change to what agents are told (MCP instructions, tool descriptions, skills) can be measured: `eval/README.md`
+  (same questions, several models, before/after exe; questions and results stay in the git-ignored `eval/local/`).
 
 ## Known gaps / ideas (not done yet)
 - URLs built at runtime (string concatenation, jsonp helpers) are not matched to API routes. VB6 late binding

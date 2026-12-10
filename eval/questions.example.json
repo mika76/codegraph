@@ -1,0 +1,20 @@
+[
+  {
+    "id": "q1-proc-writes",
+    "question": "Using the code graph: which tables does the stored procedure usp_ArchiveOrders write to? Answer briefly.",
+    "expect": ["Orders_History"],
+    "checked": "codegraph show usp_ArchiveOrders --direction out, and the procedure's source"
+  },
+  {
+    "id": "q2-endpoint-chain",
+    "question": "Using the code graph: which client source file calls the API endpoint /orders/place, and which controller method handles it? Answer briefly.",
+    "expect": ["orderService.ts", "OrdersController", "Place"],
+    "checked": "codegraph show OrdersController.Place --relation calls_api --direction in"
+  },
+  {
+    "id": "q3-ambiguous-name",
+    "question": "Using the code graph: which files define a form named frmMain, and in which project is each? Answer briefly.",
+    "expect": ["OrderEntry/frmMain.frm", "Billing/frmMain.frm"],
+    "checked": "codegraph search frmMain --kind form"
+  }
+]

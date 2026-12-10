@@ -20,3 +20,6 @@ CLAUDE.local.md
 # macOS metadata files
 ._*
 .DS_Store
+
+# evaluation questions and results name your own code (eval/README.md)
+/eval/local/
