@@ -31,13 +31,15 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
 
     private const string Instructions =
         "A code knowledge graph of the configured repositories: projects, files, routines, database tables and " +
-        "procedures, API routes, installers and releases, and how they use each other. Start with `search` to find " +
-        "a node, then use `show` (its connections; filter with relation/direction), `impact` (what depends on it), " +
-        "`path` (how two things are connected), `source` (read the code) and `db_usage` (who reads or writes a table, " +
-        "column or procedure, up to the screens and API endpoints). Those tools need an exact node id, name " +
-        "or path (ids are printed in {braces}), or a pattern with * as wildcard; they never guess. Links are " +
-        "deterministic but not complete (e.g. URLs built at runtime " +
-        "and late binding are not followed), so check important answers against the source. When you establish " +
+        "procedures, API routes, installers and releases, and how they use each other. The tools answer what a " +
+        "thing is and what it connects to (`show`), what depends on it (`impact`), how two things are connected " +
+        "(`path`) and who reads or writes a table, column or procedure, up to the screens and API endpoints " +
+        "(`db_usage`); `source` returns a node's code. They take an exact node id, name or path (ids are printed " +
+        "in {braces}), or a pattern with * as wildcard, and never guess: `search` finds ids from part of a name. " +
+        "Links come from pattern-based parsers, so a link can be missing (e.g. URLs built at runtime and late " +
+        "binding are not followed) and occasionally wrong: check important answers against the source, and use " +
+        "`text_search` for plain-text mentions the graph could not link. `status` says whether the repositories " +
+        "have changed since the graph was built; `report` is the build report. When you establish " +
         "something the graph does not show - a link it misses, what a table, setting or screen is for, a rule the " +
         "user tells you - offer to record it with `remember`, so later sessions know it too. Record only what you " +
         "checked in the source or were told, never links the graph already has; if the same kind of link is missing " +
@@ -206,7 +208,10 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             }, "from", "to"),
         Tool("source",
             "The source lines of a routine, type, database object or file, read from the repository on disk, with " +
-            "line numbers.",
+            "line numbers. It finds the file and line range from the node, so use it when you have a name or id " +
+            "and not the path; a file you can already open needs no call. At most max_lines are returned " +
+            "(more_lines says whether the definition goes on); a file that is no longer on disk returns a problem " +
+            "instead of lines.",
             new JsonObject
             {
                 ["name"] = Str(NameHelp),
@@ -255,7 +260,8 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             }, "text"),
         Tool("status",
             "When the graph was built, its size, and the branch and commit of each repository then and now (changed " +
-            "= the graph may be out of date; run codegraph build).",
+            "= the graph may be out of date; run codegraph build). Use it when an answer looks stale, or before " +
+            "relying on the graph after pulling or switching branches.",
             new JsonObject()),
         WriteTool(Tool("remember",
             "Record a fact (subject, relation, object) or a note about a node in the knowledge files, which every " +

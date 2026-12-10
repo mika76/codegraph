@@ -16,6 +16,8 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
   JSON lists - and prints only its first line and where it went. Big answers can be searched instead of read.
 
 ### 🔄 Changed
+- 🧭 MCP server instructions describe what each tool answers instead of an order to call them in, and now name
+  `text_search`, `status` and `report` too; the `source` and `status` descriptions say when to use them.
 - 🚦 `show`, `impact` and `path` end with exit code 1 when a name matches nothing or several things (as `db-usage`
   already did); with `--json` the candidates come as an object with `error` and `candidates`.
 

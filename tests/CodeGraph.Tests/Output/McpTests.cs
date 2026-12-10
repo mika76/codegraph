@@ -34,7 +34,10 @@ public sealed class McpTests : IDisposable
         Assert.Equal("2024-11-05", (string)r["result"]!["protocolVersion"]!);
         Assert.Equal("codegraph", (string)r["result"]!["serverInfo"]!["name"]!);
         Assert.NotNull(r["result"]!["capabilities"]!["tools"]);
-        Assert.Contains("search", (string)r["result"]!["instructions"]!);
+        string instructions = (string)r["result"]!["instructions"]!;
+        // every tool is named there: clients that load tools on demand see only the instructions at first
+        foreach (var tool in new[] { "search", "show", "impact", "path", "source", "db_usage", "text_search", "status", "report", "remember" })
+            Assert.Contains($"`{tool}`", instructions);
         var newer = Request(s, "initialize", new JsonObject { ["protocolVersion"] = "2099-01-01" });
         Assert.Equal("2025-11-25", (string)newer["result"]!["protocolVersion"]!);
     }
