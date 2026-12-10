@@ -28,6 +28,11 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 - 🚦 `show`, `impact` and `path` end with exit code 1 when a name matches nothing or several things (as `db-usage`
   already did); with `--json` the candidates come as an object with `error` and `candidates`.
 
+### 🐛 Fixed
+- 🧵 C# raw string literals (`"""..."""`, also `$"""` and four or more quotes) are read as strings. Their content
+  was taken for code, so SQL written that way - the usual form in newer repository classes - gave no `reads` /
+  `writes` links at all, and stray "calls" to SQL words. Rebuild to pick it up (the parse cache is refreshed).
+
 ## [0.7.1] - 2026-12-05
 
 ### ✨ Added

@@ -61,6 +61,27 @@ public static class Scrub
                 if (j < n) sb.Append('"');
                 i = j + 1;
             }
+            else if (verbatimAt && c == '"' && nx == '"' && At(text, i + 2) == '"')
+            {
+                // C# raw string literal: three or more quotes, closed by as many; nothing inside is an escape
+                int open = 3;
+                while (At(text, i + open) == '"') open++;
+                int start = i + open, j = start, end = -1;
+                while (j < n)
+                {
+                    if (text[j] != '"') { j++; continue; }
+                    int run = 1;
+                    while (At(text, j + run) == '"') run++;
+                    if (run >= open) { end = j + run - open; break; }   // quotes before the last ones belong to the text
+                    j += run;
+                }
+                int stop = end < 0 ? n : end;
+                strings.Add(new StringLit(i, text[start..stop]));
+                sb.Append('"', open);
+                Blank(sb, text, start, stop);
+                if (end >= 0) sb.Append('"', open);
+                i = end < 0 ? n : end + open;
+            }
             else if (c == '"' || c == '\'' || backtick && c == '`')
             {
                 char q = c;

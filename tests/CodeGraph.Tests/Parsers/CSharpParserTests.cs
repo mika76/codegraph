@@ -276,4 +276,47 @@ public class CSharpParserTests
         Assert.DoesNotContain(f.Refs, r => r.Kind == "type" && (r.Name is "ready" or "o" or "int" or "object" or "bool" or "var"));
         Assert.DoesNotContain(f.Refs, r => r.Kind == "member" && r.Qual is "int" or "string");
     }
+
+    [Fact]
+    public void Raw_string_literals_are_strings_with_their_sql()
+    {
+        string q = new('"', 3), q4 = new('"', 4);
+        string src = $$"""
+            namespace Shop;
+            public class OrderRepository
+            {
+                internal const string SelectSql = {{q}}
+                    SELECT o.Id, o.Status
+                    FROM dbo.Orders o WITH (NOLOCK)
+                    {{q}};
+
+                public int Count(IDbConnection conn)
+                {
+                    const string sql = {{q}}
+                        SELECT COUNT(*) FROM dbo.OrderLines l
+                        JOIN dbo.Products p ON p.Id = l.ProductId
+                        {{q}};
+                    return conn.ExecuteScalar<int>(sql);
+                }
+
+                public void Archive(IDbConnection conn, int id)
+                {
+                    conn.Execute($"{{q}}UPDATE dbo.Orders SET Status = 9 WHERE Id = {id}{{q}});
+                    var note = {{q4}}he said "it's {{q}}fine{{q}}" - DELETE FROM dbo.Audit{{q4}};
+                }
+
+                public int After() => 1;
+            }
+            """;
+        var f = CSharpParser.Parse("Data/OrderRepository.cs", src);
+        Assert.Contains(f.Refs, r => r is { Kind: "sql", Mode: "read", Name: "dbo.orders", From: "SelectSql" });
+        Assert.Contains(f.Refs, r => r is { Kind: "sql", Mode: "read", Name: "dbo.orderlines", From: "Count" });
+        Assert.Contains(f.Refs, r => r is { Kind: "sql", Mode: "read", Name: "dbo.products", From: "Count" });
+        Assert.Contains(f.Refs, r => r is { Kind: "sql", Mode: "write", Name: "dbo.orders", From: "Archive" });
+        Assert.Contains(f.Refs, r => r is { Kind: "sql", Mode: "write", Name: "dbo.audit", From: "Archive" });
+        // the SQL is not read as code, and what follows the literals is still found
+        Assert.DoesNotContain(f.Refs, r => r.Kind is "call" or "type" && r.Name is "COUNT" or "NOLOCK" or "JOIN" or "SELECT");
+        Assert.Contains(f.Symbols, s => s.Name == "After");
+        Assert.Equal(["Count", "Archive", "After", "SelectSql"], f.Symbols.Where(s => s.Parent == "OrderRepository").Select(s => s.Name));
+    }
 }

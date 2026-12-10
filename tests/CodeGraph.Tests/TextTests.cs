@@ -24,6 +24,23 @@ public class ScrubTests
     }
 
     [Fact]
+    public void CLike_raw_string_ends_at_as_many_quotes_as_it_started_with()
+    {
+        string q3 = new('"', 3), q4 = new('"', 4);
+        string src = $"a = {q3}\n  it's // not a comment \\ \n  {q3}; b = {q4}x {q3}y{q3} \"z\"{q4}; c = \"last\"; // gone";
+        var (code, strings) = Scrub.CLike(src);
+        Assert.Equal(src.Length, code.Length);
+        Assert.Equal(src.Split('\n').Length, code.Split('\n').Length);
+        Assert.Equal(["\n  it's // not a comment \\ \n  ", $"x {q3}y{q3} \"z\"", "last"], strings.Select(s => s.Value));
+        Assert.DoesNotContain("comment", code);
+        Assert.DoesNotContain("gone", code);
+        Assert.Contains("; c = ", code);
+        // not closed: the rest is the string; C and JavaScript have no raw strings
+        Assert.Equal("rest", Assert.Single(Scrub.CLike(q3 + "rest").Strings).Value);
+        Assert.Equal(["", "x"], Scrub.CLike(q3 + "x\n", verbatimAt: false).Strings.Select(s => s.Value));
+    }
+
+    [Fact]
     public void Vb_handles_apostrophe_rem_and_doubled_quotes()
     {
         const string src = "x = \"a \"\"b\"\"\" ' comment\nRem whole line\ny = 1";
