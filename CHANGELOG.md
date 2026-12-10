@@ -9,6 +9,8 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
 ### ✨ Added
 - 🧾 `--json` on `search`, `show`, `impact`, `path` and `db-usage`: the answer as one JSON object, the same one the
   MCP tools return (indented, a field per line), so scripts can ask many questions in one go.
@@ -359,7 +361,8 @@ and knowledge that agents record and review.
 - 📦 **Native executables** for Windows, Linux and macOS (x64 and ARM64) on every release; CI runs the tests on all
   three systems.
 
-[Unreleased]: https://github.com/mika76/codegraph/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/mika76/codegraph/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/mika76/codegraph/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/mika76/codegraph/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mika76/codegraph/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mika76/codegraph/compare/v0.5.0...v0.6.0
