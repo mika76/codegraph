@@ -315,7 +315,7 @@ public class QueryTests
         var res = CodeGraph.Query.DbUsage.Find(g, "db:Orders", 3, null);
         Assert.True(res.Entries.Count > CodeGraph.Query.DbUsage.FoldEntries);
         var text = Run(w => CodeGraph.Query.DbUsage.Write(g, res, w));
-        Assert.Contains("in 2 projects (folded; the JSON result lists each)", text);
+        Assert.Contains("in 2 projects (folded per project; the JSON result lists them one by one)", text);
         Assert.Contains("\n    Order Entry (16): ", text);  // 15 forms and frmMain, which writes it
         Assert.Contains("\n    Till (10): frm15 (form), frm16 (form), frm17 (form), frm18 (form) (+6)\n", text);
         var json = CodeGraph.Query.DbUsage.ToJson(g, res);

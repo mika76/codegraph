@@ -164,10 +164,10 @@ public static class DbUsage
 
     // ---- output ----
 
-    public static JsonObject ToJson(Graph g, Result res, int max = Structured.MaxItems)
+    public static JsonObject ToJson(Graph g, Result res, int max = Structured.MaxItems, int offset = 0, int maxThrough = 20)
     {
         var users = new JsonArray();
-        foreach (var u in res.Users.Take(max))
+        foreach (var u in Ordered(g, res).Skip(offset).Take(max))
         {
             var o = new JsonObject { ["id"] = u.Id, ["node"] = Structured.NodeJson(g, u.Id), ["confidence"] = u.Confidence, ["layer"] = u.Layer };
             if (u.Edge is { } e)
@@ -190,13 +190,14 @@ public static class DbUsage
             users.Add((JsonNode?)o);
         }
         var entries = new JsonArray();
-        foreach (var ep in res.Entries.Take(max))
+        foreach (var ep in res.Entries.Skip(offset).Take(max))
         {
             var o = new JsonObject
             {
                 ["id"] = ep.Id, ["node"] = Structured.NodeJson(g, ep.Id), ["kind"] = ep.Kind, ["distance"] = ep.Distance,
-                ["confidence"] = ep.Confidence, ["through"] = Structured.Arr(ep.Through.Take(20).Select(x => (JsonNode?)x)),
+                ["confidence"] = ep.Confidence, ["through"] = Structured.Arr(ep.Through.Take(maxThrough).Select(x => (JsonNode?)x)),
             };
+            if (ep.Through.Count > maxThrough) o["through_total"] = ep.Through.Count;
             if (g.GetNode(ep.Id)?.Data["routes"] is JsonArray routes) o["routes"] = routes.DeepClone();
             if (Structured.Projects(g, ep.Id) is { Count: > 0 } projs) o["projects"] = Structured.Arr(projs.Select(p => (JsonNode?)p));
             entries.Add((JsonNode?)o);
@@ -220,14 +221,32 @@ public static class DbUsage
             ["entry_points"] = entries,
             ["entry_points_by_project"] = Structured.Arr(ByProject(g, res.Entries).Select(p =>
                 (JsonNode?)new JsonObject { ["project"] = p.Project, ["count"] = p.Entries.Count })),
-            ["truncated"] = res.Users.Count > max || res.Entries.Count > max,
+            ["offset"] = offset,
+            ["truncated"] = res.Users.Count > offset + (long)max || res.Entries.Count > offset + (long)max,
         };
     }
 
-    public static void Write(Graph g, Result res, TextWriter w, bool ids = false, int max = MaxListed)
+    /// <summary>
+    /// The users in the order both answers list them: linked ones by layer (application code, SQL scripts, database
+    /// objects) and name, then the possible ones - so a page of the JSON and of the text holds the same users.
+    /// </summary>
+    public static List<User> Ordered(Graph g, Result res)
+    {
+        static int Rank(User u) => u.Confidence != "confirmed" ? 3 : u.Layer switch { "app" => 0, "script" => 1, _ => 2 };
+        var label = new Dictionary<string, string>();
+        foreach (var u in res.Users) label.TryAdd(u.Id, GraphQuery.Label(g, u.Id));
+        // possible users keep the order they were found in (OrderBy is stable)
+        return res.Users.OrderBy(Rank).ThenBy(u => u.Confidence == "confirmed" ? label[u.Id] : "", StringComparer.Ordinal).ToList();
+    }
+
+    /// <param name="userLimit">Most users to list, from <paramref name="offset"/> on in <see cref="Ordered"/> order.</param>
+    public static void Write(Graph g, Result res, TextWriter w, bool ids = false, int max = MaxListed,
+        int userLimit = int.MaxValue, int offset = 0)
     {
         string Id(string id) => ids ? $"  {{{id}}}" : "";
         string Mode(User u) => u.Edge is { } e ? Structured.Mode(e.Relation) ?? e.Relation : u.Ref?.Mode ?? "uses";
+        var page = Ordered(g, res).Skip(offset).Take(userLimit).ToHashSet();
+        int listed = page.Count, all = res.Users.Count;
         var conf = res.Users.Where(u => u.Confidence == "confirmed").ToList();
         var poss = res.Users.Where(u => u.Confidence == "possible").ToList();
         w.WriteLine($"Usage of {GraphQuery.Label(g, res.Target)}{Id(res.Target)}");
@@ -236,8 +255,11 @@ public static class DbUsage
         foreach (var layer in new[] { "app", "script", "database" })
         {
             var inLayer = conf.Where(u => u.Layer == layer).OrderBy(u => GraphQuery.Label(g, u.Id), StringComparer.Ordinal).ToList();
-            if (inLayer.Count == 0) continue;
-            w.WriteLine($"  {layer switch { "app" => "application code", "script" => "SQL scripts", _ => "database objects" }} ({inLayer.Count}):");
+            int total = inLayer.Count;
+            inLayer = inLayer.Where(page.Contains).ToList();
+            if (total == 0) continue;
+            w.WriteLine($"  {layer switch { "app" => "application code", "script" => "SQL scripts", _ => "database objects" }} ({total})" +
+                        (inLayer.Count == total ? ":" : inLayer.Count == 0 ? ": not listed here" : $", {inLayer.Count} listed here:"));
             foreach (var u in inLayer)
             {
                 string extra = u.Edge?.Int("line") is { } l ? $"  line {l}" : "";
@@ -252,21 +274,28 @@ public static class DbUsage
         {
             w.WriteLine($"\nPossible users ({poss.Count}, not linked - check the source):");
             if (poss.Count == 0) w.WriteLine("  (none)");
-            foreach (var u in poss.Take(max))
+            if (poss.Count > 0 && !poss.Any(page.Contains)) w.WriteLine("    not listed here");
+            foreach (var u in poss.Where(page.Contains).Take(max))
             {
                 var r = u.Ref!;
                 string where = $"{g.GetNode(r.FileId)?.Str("path")}:{r.Line}";
                 string inside = u.Id != r.FileId ? $"  in {g.GetNode(u.Id)?.Str("qual") ?? g.GetNode(u.Id)?.Name}" : "";
                 w.WriteLine($"    {where}  \"{r.Name}\"  {u.Reason}{inside}{Id(u.Id)}");
             }
-            if (poss.Count > max) w.WriteLine($"    ... {poss.Count - max} more");
+            if (poss.Count(page.Contains) > max) w.WriteLine($"    ... {poss.Count(page.Contains) - max} more");
+        }
+        if (listed < all)
+        {
+            int next = offset + listed;
+            w.WriteLine($"\nUsers listed: {(listed == 0 ? "none" : $"{offset + 1}-{next}")} of {all}" +
+                        (next < all ? $" (more: offset={next})" : ""));
         }
         w.Write($"\nEntry points (screens, routes and API endpoints within {res.Depth} step{(res.Depth == 1 ? "" : "s")}): {res.Entries.Count}");
         if (res.Entries.Count > FoldEntries)
         {
             // a busy table is reached from screens of many apps: one line per project instead of one per screen
             var byProject = ByProject(g, res.Entries);
-            w.WriteLine($" in {byProject.Count} project{(byProject.Count == 1 ? "" : "s")} (folded; the JSON result lists each)");
+            w.WriteLine($" in {byProject.Count} project{(byProject.Count == 1 ? "" : "s")} (folded per project; the JSON result lists them one by one)");
             foreach (var (project, eps) in byProject)
             {
                 var names = eps.Select(ep => GraphQuery.Label(g, ep.Id).Split("  [")[0] + (ep.Confidence == "possible" ? " [possible]" : "")).ToList();

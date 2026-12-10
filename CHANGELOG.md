@@ -18,6 +18,13 @@ Sections: ✨ Added · 🔄 Changed · ⚠️ Deprecated · 🗑️ Removed · �
 ### 🔄 Changed
 - 🧭 MCP server instructions describe what each tool answers instead of an order to call them in, and now name
   `text_search`, `status` and `report` too; the `source` and `status` descriptions say when to use them.
+- 📏 MCP `impact`, `db_usage` and `text_search` no longer flood the caller on a busy node (a table with hundreds of
+  users gave answers of 350,000+ characters): they take `limit` and `offset`, always return the totals for the whole
+  answer (`impact`: a `summary` by distance, kind and project; `text_search`: linked / not linked and the files with
+  the most matches) and list one page - 50, 25 and 40 entries by default instead of up to 2,000. `truncated` says
+  there is more. `text_search` also takes `only_unlinked`; `db_usage` lists users in the same order in text and JSON
+  (application code, SQL scripts, database objects, then possible) and names at most 3 users per entry point over MCP
+  (`through_total` has the count).
 - 🚦 `show`, `impact` and `path` end with exit code 1 when a name matches nothing or several things (as `db-usage`
   already did); with `--json` the candidates come as an object with `error` and `candidates`.
 

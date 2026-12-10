@@ -189,12 +189,16 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             "routine, file or project. Follow only some relations for a narrower question, e.g. relations=reads,writes " +
             "(what reads or writes it) or calls_api (the screens that call an endpoint). Without relations, a file, " +
             "project or DB object also gets its totals over all steps and its importance (0-100). Files the config marks " +
-            "uncounted (copies such as patch scripts) are counted at the end, not listed.",
+            "uncounted (copies such as patch scripts) are counted at the end, not listed. A busy node has hundreds of " +
+            "dependents: the answer always carries the totals (summary: by distance, kind and project) and lists the " +
+            "nearest `limit` of them; truncated = there are more, read on with offset or narrow with relations.",
             new JsonObject
             {
                 ["name"] = Str(NameHelp),
                 ["depth"] = Int("How many steps to follow.", 3),
                 ["relations"] = Str("Only follow these relations (comma-separated, e.g. reads,writes,calls_api)."),
+                ["limit"] = Int("Most affected things to list (nearest first); the totals always cover all of them.", 50),
+                ["offset"] = Int("Skip this many of the list, to read on after a truncated answer.", 0),
             }, "name"),
         Tool("path",
             "The shortest chain connecting two nodes. A one-way chain (from uses ... to, or to uses ... from) is " +
@@ -223,11 +227,15 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             "read / write / exec and file:line (confirmed: resolved links), possible users (strings and SQL that name " +
             "it but could not be linked, e.g. a column of a statement with several tables; check them in the source), " +
             "and the entry points above them - forms, components, views, client routes and API endpoints - found by " +
-            "walking up the callers. Use before renaming or dropping a table, column or procedure.",
+            "walking up the callers. Use before renaming or dropping a table, column or procedure. counts and " +
+            "entry_points_by_project cover everything; the users and entry_points lists hold `limit` entries each " +
+            "(truncated = there are more, read on with offset).",
             new JsonObject
             {
                 ["name"] = Str("A db: or col: id, or the name of a database object or column (e.g. Orders, Orders.Total). " + NameHelp),
                 ["depth"] = Int("How many caller steps to walk up from each user to find entry points.", 4),
+                ["limit"] = Int("Most users and most entry points to list; counts always cover all of them.", 25),
+                ["offset"] = Int("Skip this many of each list, to read on after a truncated answer.", 0),
                 ["possible"] = new JsonObject
                 {
                     ["type"] = "boolean", ["default"] = true,
@@ -246,7 +254,10 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             "Plain text search for a name in the configured repositories (the files a build reads, ignore rules " +
             "respected), for what the graph can't link: SQL built at runtime, names in config files, late binding. " +
             "Each hit is a text match only, with the routine it is in; linked = the graph already links that routine " +
-            "to something of that name, so unlinked hits are the ones the graph may have missed.",
+            "to something of that name, so unlinked hits are the ones the graph may have missed. A common name has " +
+            "hundreds of hits: the answer always carries the totals (linked_total, unlinked_total) and the files with " +
+            "the most matches, and lists `limit` hits (truncated = there are more; read on with offset, or narrow " +
+            "with repo or only_unlinked).",
             new JsonObject
             {
                 ["text"] = Str("The name to look for, e.g. a table, column or procedure name (case is ignored)."),
@@ -256,7 +267,13 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
                     ["type"] = "boolean", ["default"] = true,
                     ["description"] = "Only matches not inside a longer identifier (Orders, not OrdersArchive).",
                 },
-                ["limit"] = Int("Most hits to return.", 100),
+                ["limit"] = Int("Most hits to list; the totals and the per-file counts always cover all of them.", 40),
+                ["offset"] = Int("Skip this many hits, to read on after a truncated answer.", 0),
+                ["only_unlinked"] = new JsonObject
+                {
+                    ["type"] = "boolean", ["default"] = false,
+                    ["description"] = "List only hits the graph does not link: what it may have missed.",
+                },
             }, "text"),
         Tool("status",
             "When the graph was built, its size, and the branch and commit of each repository then and now (changed " +
@@ -360,6 +377,14 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             "impact" => new JsonObject
             {
                 ["node"] = NodeSchema(), ["depth"] = T("integer"), ["total"] = T("integer"), ["truncated"] = T("boolean"),
+                ["offset"] = T("integer"),
+                ["summary"] = Obj(new JsonObject
+                {
+                    ["by_distance"] = ArrOf(Obj(new JsonObject { ["distance"] = T("integer"), ["count"] = T("integer") }, "distance", "count")),
+                    ["by_kind"] = ArrOf(Obj(new JsonObject { ["kind"] = T("string"), ["count"] = T("integer") }, "kind", "count")),
+                    ["projects"] = new JsonObject { ["type"] = "integer", ["description"] = "How many projects have affected things; by_project lists the largest." },
+                    ["by_project"] = ArrOf(Obj(new JsonObject { ["project"] = T("string"), ["count"] = T("integer") }, "project", "count")),
+                }),
                 ["relations"] = ArrOf(T("string")), ["uncounted"] = T("integer"),
                 ["all_steps"] = Obj(new JsonObject
                 {
@@ -389,6 +414,11 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             {
                 ["query"] = T("string"), ["total"] = T("integer"), ["files_searched"] = T("integer"),
                 ["files_with_hits"] = T("integer"), ["truncated"] = T("boolean"),
+                ["linked_total"] = T("integer"), ["unlinked_total"] = T("integer"), ["offset"] = T("integer"),
+                ["files"] = ArrOf(Obj(new JsonObject
+                {
+                    ["repo"] = T("string"), ["file"] = T("string"), ["hits"] = T("integer"), ["unlinked"] = T("integer"),
+                }, "repo", "file", "hits")),
                 ["hits"] = ArrOf(Obj(new JsonObject
                 {
                     ["repo"] = T("string"), ["file"] = T("string"), ["file_id"] = T("string"), ["line"] = T("integer"),
@@ -458,6 +488,7 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             ["kind"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("form", "component", "view", "route", "api") },
             ["distance"] = Str("Caller steps from the nearest user (0: the user itself)."),
             ["confidence"] = confidence.DeepClone(), ["through"] = ArrOf(T("string")), ["routes"] = ArrOf(T("string")),
+            ["through_total"] = new JsonObject { ["type"] = "integer", ["description"] = "Set when through lists only the first of this many users." },
             ["projects"] = ArrOf(T("string")),
         }, "id", "node", "kind", "distance", "confidence");
         entry["properties"]!["distance"]!["type"] = "integer";
@@ -471,7 +502,7 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
             }),
             ["users"] = ArrOf(user), ["entry_points"] = ArrOf(entry),
             ["entry_points_by_project"] = ArrOf(Obj(new JsonObject { ["project"] = T("string"), ["count"] = T("integer") }, "project", "count")),
-            ["truncated"] = T("boolean"),
+            ["offset"] = T("integer"), ["truncated"] = T("boolean"),
         };
     }
 
@@ -573,7 +604,11 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
         HashSet<string>? only;
         try { only = GraphQuery.Relations(g, Text(a, "relations")); }
         catch (CodeGraphException ex) { throw new ToolException(ex.Message); }
-        return (Query(w => GraphQuery.Impact(g, id, w, depth, ids: true, only)), Structured.Impact(g, id, depth, only));
+        int limit = Num(a, "limit", 50, 1, Structured.MaxItems), offset = Num(a, "offset", 0, 0, int.MaxValue);
+        var data = Structured.Impact(g, id, depth, only, limit, offset);
+        // a short answer keeps the grouping by project and file; a long one is totals first, then the part asked for
+        bool whole = offset == 0 && !data["truncated"]!.GetValue<bool>();
+        return (Query(w => { if (whole) GraphQuery.Impact(g, id, w, depth, ids: true, only); else Structured.WriteImpactPage(g, data, w); }), data);
     }
 
     private (string, JsonObject) PathTool(JsonObject a)
@@ -604,7 +639,9 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
         int depth = Num(a, "depth", 4, 0, 8);
         bool possible = a["possible"] is not JsonValue pv || !pv.TryGetValue(out bool b) || b;
         var res = DbUsage.Find(g, id, depth, possible ? Refs(g) : null);
-        return (Query(w => DbUsage.Write(g, res, w, ids: true)), DbUsage.ToJson(g, res));
+        int limit = Num(a, "limit", 25, 1, Structured.MaxItems), offset = Num(a, "offset", 0, 0, int.MaxValue);
+        return (Query(w => DbUsage.Write(g, res, w, ids: true, max: limit, userLimit: limit, offset: offset)),
+            DbUsage.ToJson(g, res, limit, offset, maxThrough: 3));
     }
 
     private (string, JsonObject) TextSearchTool(JsonObject a)
@@ -616,10 +653,12 @@ public sealed class McpServer(string graphPath, string reportPath, string? exePa
         if (repo is not null && !config.Repos.Any(r => string.Equals(r.Name, repo, StringComparison.OrdinalIgnoreCase)))
             throw new ToolException($"Unknown repo '{repo}'. Repositories: " + string.Join(", ", config.Repos.Select(r => r.Name)));
         bool wholeWord = a["whole_word"] is not JsonValue wv || !wv.TryGetValue(out bool ww) || ww;
-        int limit = Num(a, "limit", 100, 1, 2000);
+        int limit = Num(a, "limit", 40, 1, 2000), offset = Num(a, "offset", 0, 0, int.MaxValue);
+        bool onlyUnlinked = a["only_unlinked"] is JsonValue uv && uv.TryGetValue(out bool ub) && ub;
         Graph? g = File.Exists(graphPath) ? Current() : null;
         var res = TextSearch.Find(config, text, repo, wholeWord);
-        return (Query(w => TextSearch.Write(g, res, w, limit)), TextSearch.ToJson(g, res, limit));
+        var view = TextSearch.Place(g, res, limit, offset, onlyUnlinked);
+        return (Query(w => TextSearch.Write(g, res, view, w)), TextSearch.ToJson(g, res, view));
     }
 
     /// <summary>When the graph was built, from which branch and commit of each repo, and whether those have moved since.</summary>

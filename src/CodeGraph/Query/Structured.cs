@@ -13,6 +13,42 @@ public static class Structured
     /// <summary>Most items in one structured list (impact can reach thousands); the rest is counted, not listed.</summary>
     public const int MaxItems = 2000;
 
+    /// <summary>Most entries in one summary list (kinds, projects, files), largest first.</summary>
+    public const int MaxSummary = 40;
+
+    /// <summary>
+    /// A large impact answer as text: the totals (by distance, kind and project), then the listed part, nearest
+    /// first, one line per thing with its id - instead of every affected thing grouped by project and file.
+    /// </summary>
+    public static void WriteImpactPage(Graph g, JsonObject res, TextWriter w)
+    {
+        string nid = res["node"]!["id"]!.GetValue<string>();
+        int total = res["total"]!.GetValue<int>(), depth = res["depth"]!.GetValue<int>(), offset = res["offset"]!.GetValue<int>();
+        string via = res["relations"] is JsonArray rels ? $", following only {string.Join(", ", rels.Select(r => r!.GetValue<string>()))}" : "";
+        w.WriteLine($"Impact of changing {GraphQuery.Label(g, nid)}  {{{nid}}} (up to {depth} step{(depth == 1 ? "" : "s")}{via}): " +
+                    $"{total} thing{(total == 1 ? "" : "s")}");
+        if (res["relations"] is null && g.GetNode(nid) is { } n && Metrics.TotalLine(n) is { } line) w.WriteLine(line);
+        var sum = (JsonObject)res["summary"]!;
+        static string List(JsonNode? arr, string key, string? unit = null) => string.Join(", ", ((JsonArray)arr!).Select(x =>
+            unit is null ? $"{x![key]} {x["count"]}" : $"{x![key]} {unit}: {x["count"]}"));
+        w.WriteLine($"By distance - {List(sum["by_distance"], "distance", "step(s)")}");
+        w.WriteLine($"By kind - {List(sum["by_kind"], "kind")}");
+        int projects = sum["projects"]!.GetValue<int>(), shown = ((JsonArray)sum["by_project"]!).Count;
+        w.WriteLine($"By project ({projects}) - {List(sum["by_project"], "project")}" + (projects > shown ? $" (+{projects - shown} more)" : ""));
+        var items = (JsonArray)res["affected"]!;
+        w.WriteLine();
+        w.WriteLine(items.Count == 0 ? $"Nothing listed from offset {offset}."
+            : $"Listed {offset + 1}-{offset + items.Count} of {total}, nearest first" +
+              (offset + items.Count < total ? $" (more: offset={offset + items.Count}; fewer: relations, or a smaller depth)" : "") + ":");
+        foreach (var it in items)
+        {
+            string id = it!["id"]!.GetValue<string>();
+            string projs = it["projects"] is JsonArray ps ? $"  [in {string.Join(", ", ps.Take(3).Select(p => p!.GetValue<string>()))}{(ps.Count > 3 ? $" +{ps.Count - 3}" : "")}]" : "";
+            w.WriteLine($"  {it["distance"]}  {GraphQuery.Label(g, id)}  {{{id}}}{projs}");
+        }
+        if (res["uncounted"] is JsonValue u) w.WriteLine($"plus {u.GetValue<int>()} uncounted (copies the config marks, such as patch scripts)");
+    }
+
     /// <summary>
     /// A node: id, kind, name, plus qual, repo, file (repository-relative path) and line when it has them. A file's
     /// file is its own path.
@@ -127,7 +163,8 @@ public static class Structured
     /// distance and the projects its file is built into. <paramref name="only"/> follows just those relations;
     /// without it, a file, project or DB object also carries its totals over all steps (from the build).
     /// </summary>
-    public static JsonObject Impact(Graph g, string nid, int depth, IReadOnlySet<string>? only = null, int max = MaxItems)
+    public static JsonObject Impact(Graph g, string nid, int depth, IReadOnlySet<string>? only = null, int max = MaxItems,
+        int offset = 0)
     {
         var (start, seen) = GraphQuery.Reach(g, nid, depth, only);
         var (_, uncounted) = GraphQuery.Split(g, seen.Keys.Where(k => !start.Contains(k)));
@@ -135,20 +172,42 @@ public static class Structured
         var affected = seen.Where(kv => !start.Contains(kv.Key) && g.HasNode(kv.Key) && !skip.Contains(kv.Key))
             .OrderBy(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).ToList();
         var items = new JsonArray();
-        foreach (var (id, dist) in affected.Take(max))
+        // the whole answer in numbers, whatever part of the list is returned
+        var byKind = new Dictionary<string, int>(StringComparer.Ordinal);
+        var byProject = new Dictionary<string, int>(StringComparer.Ordinal);
+        var byDistance = new SortedDictionary<int, int>();
+        int at = 0;
+        foreach (var (id, dist) in affected)
         {
+            var projs = Projects(g, id);
+            string kind = g.GetNode(id)!.Kind;
+            byKind[kind] = byKind.GetValueOrDefault(kind) + 1;
+            byDistance[dist] = byDistance.GetValueOrDefault(dist) + 1;
+            foreach (var p in projs) byProject[p] = byProject.GetValueOrDefault(p) + 1;
+            if (at++ < offset || items.Count >= max) continue;
             var o = NodeJson(g, id);
             o["distance"] = dist;
-            if (Projects(g, id) is { Count: > 0 } projs) o["projects"] = Arr(projs.Select(p => (JsonNode?)p));
+            if (projs.Count > 0) o["projects"] = Arr(projs.Select(p => (JsonNode?)p));
             items.Add((JsonNode?)o);
         }
+        static JsonArray Counts(IEnumerable<KeyValuePair<string, int>> counts, string key) => Arr(counts
+            .OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).Take(MaxSummary)
+            .Select(kv => (JsonNode?)new JsonObject { [key] = kv.Key, ["count"] = kv.Value }));
         var res = new JsonObject
         {
             ["node"] = NodeJson(g, nid),
             ["depth"] = depth,
             ["total"] = affected.Count,
+            ["summary"] = new JsonObject
+            {
+                ["by_distance"] = Arr(byDistance.Select(kv => (JsonNode?)new JsonObject { ["distance"] = kv.Key, ["count"] = kv.Value })),
+                ["by_kind"] = Counts(byKind, "kind"),
+                ["projects"] = byProject.Count,
+                ["by_project"] = Counts(byProject, "project"),
+            },
+            ["offset"] = offset,
             ["affected"] = items,
-            ["truncated"] = affected.Count > max,
+            ["truncated"] = offset + items.Count < affected.Count,
         };
         // reached, but copies the config marks uncounted (patch scripts ...): counted, not listed
         if (uncounted.Count > 0) res["uncounted"] = uncounted.Count;

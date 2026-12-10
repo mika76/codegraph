@@ -82,51 +82,105 @@ public static class TextSearch
             _linkers.Contains(fileId) || (sym is not null && _linkers.Contains(sym));
     }
 
-    public static JsonObject ToJson(Graph? g, Result res, int limit)
+    /// <summary>A hit with the symbol it is in and whether the graph links that symbol (null without a graph).</summary>
+    public sealed record Placed(Hit Hit, string FileId, string? Symbol, bool? Linked);
+
+    /// <summary>
+    /// The hits placed in the graph, the part of them to list (<paramref name="onlyUnlinked"/>, then
+    /// <paramref name="offset"/> and <paramref name="limit"/>) and the files with the most matches.
+    /// </summary>
+    public sealed record View(List<Placed> All, List<Placed> Matching, List<Placed> Page, int Offset,
+        List<(string Repo, string File, int Hits, int Unlinked)> Files)
+    {
+        public int Linked => All.Count(p => p.Linked == true);
+        public int Unlinked => All.Count(p => p.Linked == false);
+        public bool Truncated => Offset + Page.Count < Matching.Count;
+    }
+
+    public static View Place(Graph? g, Result res, int limit, int offset = 0, bool onlyUnlinked = false)
     {
         var places = g is null ? null : new Places(g, res.Query);
-        var items = new JsonArray();
-        foreach (var h in res.Hits.Take(limit))
+        var all = res.Hits.Select(h =>
         {
             string fid = $"file:{h.Repo}:{h.Rel}";
+            string? sym = places?.Symbol(fid, h.Line);
+            return new Placed(h, fid, sym, places?.Linked(fid, sym));
+        }).ToList();
+        var matching = onlyUnlinked ? all.Where(p => p.Linked != true).ToList() : all;
+        var files = all.GroupBy(p => (p.Hit.Repo, p.Hit.Rel))
+            .Select(gr => (gr.Key.Repo, File: gr.Key.Rel, Hits: gr.Count(), Unlinked: gr.Count(p => p.Linked == false)))
+            .OrderByDescending(f => onlyUnlinked ? f.Unlinked : f.Hits).ThenBy(f => f.Repo, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => f.File, StringComparer.OrdinalIgnoreCase)
+            .Where(f => !onlyUnlinked || f.Unlinked > 0).ToList();
+        return new View(all, matching, matching.Skip(offset).Take(limit).ToList(), offset, files);
+    }
+
+    public static JsonObject ToJson(Graph? g, Result res, int limit, int offset = 0, bool onlyUnlinked = false) =>
+        ToJson(g, res, Place(g, res, limit, offset, onlyUnlinked));
+
+    public static JsonObject ToJson(Graph? g, Result res, View v)
+    {
+        var items = new JsonArray();
+        foreach (var p in v.Page)
+        {
+            var h = p.Hit;
             var o = new JsonObject
             {
-                ["repo"] = h.Repo, ["file"] = h.Rel, ["file_id"] = fid, ["line"] = h.Line, ["column"] = h.Column,
+                ["repo"] = h.Repo, ["file"] = h.Rel, ["file_id"] = p.FileId, ["line"] = h.Line, ["column"] = h.Column,
                 ["text"] = h.Text, ["confidence"] = "text",
             };
-            if (places is not null)
-            {
-                string? sym = places.Symbol(fid, h.Line);
-                if (sym is not null) o["node"] = Structured.NodeJson(g!, sym);
-                o["linked"] = places.Linked(fid, sym);
-            }
+            if (p.Symbol is not null) o["node"] = Structured.NodeJson(g!, p.Symbol);
+            if (p.Linked is { } linked) o["linked"] = linked;
             items.Add((JsonNode?)o);
         }
-        return new JsonObject
+        var o2 = new JsonObject
         {
             ["query"] = res.Query,
             ["total"] = res.Hits.Count,
             ["files_searched"] = res.Files,
             ["files_with_hits"] = res.FilesWithHits,
-            ["hits"] = items,
-            ["truncated"] = res.Hits.Count > limit,
         };
+        if (g is not null)
+        {
+            o2["linked_total"] = v.Linked;
+            o2["unlinked_total"] = v.Unlinked;
+        }
+        o2["files"] = Structured.Arr(v.Files.Take(Structured.MaxSummary).Select(f =>
+        {
+            var fo = new JsonObject { ["repo"] = f.Repo, ["file"] = f.File, ["hits"] = f.Hits };
+            if (g is not null) fo["unlinked"] = f.Unlinked;
+            return (JsonNode?)fo;
+        }));
+        o2["offset"] = v.Offset;
+        o2["hits"] = items;
+        o2["truncated"] = v.Truncated;
+        return o2;
     }
 
-    public static void Write(Graph? g, Result res, TextWriter w, int limit)
+    public static void Write(Graph? g, Result res, TextWriter w, int limit, int offset = 0, bool onlyUnlinked = false) =>
+        Write(g, res, Place(g, res, limit, offset, onlyUnlinked), w);
+
+    public static void Write(Graph? g, Result res, View v, TextWriter w)
     {
-        var places = g is null ? null : new Places(g, res.Query);
         w.WriteLine($"{res.Hits.Count} text match{(res.Hits.Count == 1 ? "" : "es")} for '{res.Query}' in {res.FilesWithHits} " +
                     $"file{(res.FilesWithHits == 1 ? "" : "s")} ({res.Files:N0} searched). Text matches only: check each one." +
-                    (places is null ? "" : " [linked] = the graph already links that routine to something of that name."));
-        foreach (var h in res.Hits.Take(limit))
+                    (g is null ? "" : " [linked] = the graph already links that routine to something of that name."));
+        if (v.Truncated || v.Offset > 0)
         {
-            string fid = $"file:{h.Repo}:{h.Rel}";
-            string? sym = places?.Symbol(fid, h.Line);
-            string inside = sym is not null ? $"  (in {g!.GetNode(sym)?.Str("qual") ?? g.GetNode(sym)?.Name})" : "";
-            string linked = places?.Linked(fid, sym) == true ? "  [linked]" : "";
+            // more than is listed: say where the matches are, so the next call can be narrower
+            if (g is not null) w.WriteLine($"Linked: {v.Linked}, not linked: {v.Unlinked}.");
+            var top = v.Files.Take(15).Select(f => $"{f.Repo}/{f.File} {f.Hits}" + (g is not null && f.Unlinked > 0 ? $" ({f.Unlinked} not linked)" : ""));
+            w.WriteLine($"Files with the most matches: {string.Join("; ", top)}" + (v.Files.Count > 15 ? $"; +{v.Files.Count - 15} more files" : ""));
+            w.WriteLine($"Listed {v.Offset + (v.Page.Count > 0 ? 1 : 0)}-{v.Offset + v.Page.Count} of {v.Matching.Count}:");
+        }
+        foreach (var p in v.Page)
+        {
+            var h = p.Hit;
+            string inside = p.Symbol is not null ? $"  (in {g!.GetNode(p.Symbol)?.Str("qual") ?? g.GetNode(p.Symbol)?.Name})" : "";
+            string linked = p.Linked == true ? "  [linked]" : "";
             w.WriteLine($"  {h.Repo}/{h.Rel}:{h.Line}{inside}{linked}  {h.Text}");
         }
-        if (res.Hits.Count > limit) w.WriteLine($"  ... {res.Hits.Count - limit} more (narrow with repo, or raise limit)");
+        int more = v.Matching.Count - v.Offset - v.Page.Count;
+        if (more > 0) w.WriteLine($"  ... {more} more (offset={v.Offset + v.Page.Count} for the next ones; narrow with repo or only_unlinked)");
     }
 }

@@ -57,12 +57,12 @@ the `source` tool shows; the only thing it writes is a fact or note added with `
 |---|---|---|
 | `search` | `query`, `kind?`, `repo?`, `limit?` | matching nodes with their ids: exact matches first, then names starting with the text |
 | `show` | `name`, `relation?`, `direction?` (`in`/`out`/`both`), `limit?` | the node and its connections, each with the neighbour's id; e.g. who writes a table: `relation=writes, direction=in` |
-| `impact` | `name`, `depth?` | everything that depends on it, grouped by project and file |
+| `impact` | `name`, `depth?`, `relations?`, `limit?`, `offset?` | everything that depends on it, grouped by project and file; when there is more than `limit` (50), the totals by distance, kind and project and the nearest `limit` |
 | `path` | `from`, `to`, `max_len?` | the shortest chain connecting two nodes; one-way chains first, a chain that changes direction only as a marked fallback |
 | `source` | `name`, `context?`, `max_lines?` | the definition's source lines with line numbers, read from the repository |
-| `db_usage` | `name`, `depth?`, `possible?` | who uses a table, view, procedure or column: direct users with read / write / exec and file:line (linked), possible users (strings and SQL naming it that were not linked), and the forms, components, views, routes and API endpoints above them |
+| `db_usage` | `name`, `depth?`, `possible?`, `limit?`, `offset?` | who uses a table, view, procedure or column: direct users with read / write / exec and file:line (linked), possible users (strings and SQL naming it that were not linked), and the forms, components, views, routes and API endpoints above them |
 | `report` | `section?` | the summary of `GRAPH_REPORT.md` and its list of sections, or one section (e.g. `orphan`, `not found`) |
-| `text_search` | `text`, `repo?`, `whole_word?`, `limit?` | plain text matches of a name in the scanned files (ignore rules respected), each with the routine it is in and whether the graph already links that routine to something of that name - for dynamic SQL the graph missed |
+| `text_search` | `text`, `repo?`, `whole_word?`, `limit?`, `offset?`, `only_unlinked?` | plain text matches of a name in the scanned files (ignore rules respected), each with the routine it is in and whether the graph already links that routine to something of that name - for dynamic SQL the graph missed |
 | `status` | - | when the graph was built, its size, and each repository's branch and commit then and now (`changed`: rebuild to catch up) |
 | `remember` | `subject`, `relation?` + `object?` or `note?`, `source` | adds a fact or note to the subject's repo knowledge file (`repo_knowledge`), or to the first `knowledge` file for anything else; comments and entries already there are kept, `source` is written as a comment, and it shows up after the next build |
 
@@ -72,6 +72,13 @@ the `source` tool shows; the only thing it writes is a fact or note added with `
 calls again with the id it means. The server loads
 `graph.json` on first use and loads it again after a `codegraph build`, so it never has to be restarted. Output
 longer than 40,000 characters is cut, with a hint to narrow the query.
+
+A busy node (a table hundreds of routines use) does not flood the caller: `impact`, `db_usage` and `text_search`
+always return the totals for the whole answer - `impact` a `summary` by distance, kind and project, `db_usage` its
+`counts` and `entry_points_by_project`, `text_search` `linked_total`, `unlinked_total` and the `files` with the most
+matches - and list `limit` entries (50, 25 and 40 by default; text and structured result hold the same ones).
+`truncated` says there are more: call again with `offset`, raise `limit` (up to 2,000), or narrow the question
+(`relations`, a smaller `depth`, `repo`, `only_unlinked`). The command line has `--out <file>` for the whole answer.
 
 Register it with Claude Code. The config path tells the server where the graph is, and `--scope user` makes it
 available in every session, whatever folder it starts in:
@@ -113,12 +120,12 @@ Two shapes recur everywhere:
 |---|---|
 | `search` | `{ query, total, results: [node], truncated }` |
 | `show` | `{ node, attributes, connections: [connection], groups: [{ relation, direction, total, listed }] }` |
-| `impact` | `{ node, depth, total, truncated, affected: [node + { distance, projects }] }` (at most 2,000 listed) |
+| `impact` | `{ node, depth, total, summary: { by_distance, by_kind, projects, by_project }, offset, truncated, affected: [node + { distance, projects }] }` (`limit` listed, nearest first) |
 | `path` | `{ from, to, found, one_way, steps: [{ relation, direction, id, node }] }` |
 | `source` | `{ node, full_path, start_line, end_line, lines: [text], more_lines }` or `{ node, problem }` |
 | `report` | `{ section?, text, sections: [heading] }` |
-| `db_usage` | `{ target, depth, possible_checked, counts, users: [user], entry_points: [entry], truncated }` (see below) |
-| `text_search` | `{ query, total, files_searched, files_with_hits, truncated, hits: [{ repo, file, file_id, line, column, text, confidence: "text", node?, linked? }] }` |
+| `db_usage` | `{ target, depth, possible_checked, counts, users: [user], entry_points: [entry], entry_points_by_project, offset, truncated }` (see below) |
+| `text_search` | `{ query, total, files_searched, files_with_hits, linked_total?, unlinked_total?, files: [{ repo, file, hits, unlinked? }], offset, truncated, hits: [{ repo, file, file_id, line, column, text, confidence: "text", node?, linked? }] }` |
 | `status` | `{ version, graph: { path, generated, modified_utc, nodes, edges }, report, cache, repos: [{ name, path, exists, branch, commit, current_branch, current_commit, changed }] }` |
 | `remember` | `{ recorded, message }` |
 
@@ -134,7 +141,7 @@ did not pick exactly one. A capped argument adds `notes`.
   parse cache (`cache.json` next to `graph.json`); `possible_checked` is false without it. Routines that already
   have a confirmed link are not repeated as possible. `layer` is `app` (application code), `script` (a SQL file, or an extractor item such as a patch that carries SQL, or the file it comes from) or
   `database` (a procedure, view, trigger or table).
-- **entry point**: `{ id, node, kind, distance, confidence, through, routes?, projects? }` - `kind` is `form`,
+- **entry point**: `{ id, node, kind, distance, confidence, through, through_total?, routes?, projects? }` - `kind` is `form`,
   `component`, `view`, `route` or `api` (a method with routes; `routes` like `GET /orders/{}`). It is found by
   walking up the callers of each user for up to `depth` steps (default 4); `distance` 0 means the user is in that
   form or is that endpoint. `through` lists the users it was reached from; it is `possible` when only possible
